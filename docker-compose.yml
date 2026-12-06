@@ -22,6 +22,11 @@ x-app-env: &app-env
   TMDB_LANGUAGE: ${TMDB_LANGUAGE:-ru-RU}
   TMDB_CRAWLER_CONCURRENCY: ${TMDB_CRAWLER_CONCURRENCY:-16}
   TMDB_EPISODE_DETAILS: ${TMDB_EPISODE_DETAILS:-true}
+  # Трейлеры с YouTube: выключены, пока не задан TRAILERS_ENABLED=true в .env.
+  TRAILERS_ENABLED: ${TRAILERS_ENABLED:-false}
+  TRAILERS_LANGUAGES: ${TRAILERS_LANGUAGES:-ru,en}
+  TRAILERS_MAX_INFLIGHT: ${TRAILERS_MAX_INFLIGHT:-20}
+  TRAILERS_DAILY_LIMIT: ${TRAILERS_DAILY_LIMIT:-300}
 
 services:
   postgres:
@@ -86,6 +91,9 @@ services:
       <<: *app-env
       TRANSCODE_CONCURRENCY: '1'
       YTDLP_EXTRA_ARGS: ${YTDLP_EXTRA_ARGS:-}
+      # Все роли, включая trailers. Чтобы трейлеры не делили CPU с основными видео,
+      # оставьте здесь ingest,transcode,tmdb и поднимите отдельный воркер с WORKER_ROLES=trailers.
+      WORKER_ROLES: ${WORKER_ROLES:-ingest,transcode,tmdb,trailers}
     volumes: [scratch:/scratch]
     depends_on:
       api: { condition: service_started }

@@ -12,3 +12,7 @@ export function StatusBadge({ video }: { video: Pick<Video, 'status' | 'progress
     </span>
   );
 }
+
+export function TrailerTag({ language }: { language: string | null }) {
+  return <span className="badge badge-trailer">трейлер{language ? ` · ${language.toUpperCase()}` : ''}</span>;
+}

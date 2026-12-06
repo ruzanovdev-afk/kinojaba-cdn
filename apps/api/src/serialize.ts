@@ -6,6 +6,8 @@ export function publicVideo(v: Video) {
   const base = env().PUBLIC_BASE_URL;
   return {
     id: v.id,
+    kind: v.kind,
+    language: v.language,
     title: v.title,
     status: v.status,
     durationSec: v.durationSec,

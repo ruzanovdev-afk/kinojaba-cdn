@@ -7,8 +7,12 @@ export interface Rendition {
   videoBitrate: number;
 }
 
+export type VideoKind = 'main' | 'trailer';
+
 export interface Video {
   id: string;
+  kind: VideoKind;
+  language: string | null;
   title: string;
   sourceType: 'upload' | 'youtube' | 'url';
   sourceUrl: string | null;
@@ -104,6 +108,25 @@ export interface TmdbListParams {
   offset?: number;
 }
 
+export interface JobCounts {
+  active: number;
+  waiting: number;
+  delayed: number;
+  failed: number;
+}
+
+export interface TrailersStatus {
+  enabled: boolean;
+  paused: boolean;
+  cooldownUntil: string | null;
+  counts: Partial<Record<VideoStatus, number>>;
+  inflight: number;
+  today: number;
+  coveredItems: number;
+  limits: { languages: string[]; maxInflight: number; dailyLimit: number; minPopularity: number };
+  queues: { ingest: JobCounts; transcode: JobCounts };
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -130,7 +153,7 @@ export const api = {
   login: (username: string, password: string) => request<{ username: string }>('POST', '/login', { username, password }),
   logout: () => request<{ ok: true }>('POST', '/logout'),
 
-  list: (params: { status?: VideoStatus; limit?: number; offset?: number } = {}) => {
+  list: (params: { status?: VideoStatus; kind?: VideoKind; limit?: number; offset?: number } = {}) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined) q.set(k, String(v));
     return request<{ items: Video[]; total: number }>('GET', `/videos?${q}`);
@@ -156,6 +179,13 @@ export const api = {
   retry: (id: string) => request<{ video: Video }>('POST', `/videos/${id}/retry`),
   remove: (id: string, force = false) =>
     request<{ ok: true }>('DELETE', `/videos/${id}${force ? '?force=true' : ''}`),
+
+  trailers: {
+    status: () => request<TrailersStatus>('GET', '/trailers/status'),
+    pause: () => request<{ ok: true }>('POST', '/trailers/pause'),
+    resume: () => request<{ ok: true }>('POST', '/trailers/resume'),
+    plan: () => request<{ ok: true }>('POST', '/trailers/plan'),
+  },
 
   tmdb: {
     config: () => request<{ imageBase: string; tokenConfigured: boolean }>('GET', '/tmdb/config'),

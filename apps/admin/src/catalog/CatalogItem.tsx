@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ApiError, api, type Json, type TmdbItemResponse, type TmdbKind } from '../api.ts';
 import { formatDate } from '../format.ts';
-import { StatusBadge } from '../StatusBadge.tsx';
+import { StatusBadge, TrailerTag } from '../StatusBadge.tsx';
 import { usePolling } from '../usePolling.ts';
 import { JsonTree } from './JsonTree.tsx';
 import { KIND_ONE, StateBadge, displayTitle, fmtMinutes, fmtMoney, fmtNum, fmtRating, href, img, setImageBase, tmdbSiteUrl } from './common.tsx';
@@ -154,6 +154,7 @@ export function CatalogItem({ kind, id }: { kind: TmdbKind; id: number }) {
                 <a key={v.id} className="child" href={`#/v/${v.id}`}>
                   {v.posterUrl ? <img src={v.posterUrl} alt="" /> : <div className="noimg" />}
                   <span>{v.title || v.id}</span>
+                  {v.kind === 'trailer' && <TrailerTag language={v.language} />}
                   <StatusBadge video={v} />
                 </a>
               ))}

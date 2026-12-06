@@ -10,6 +10,7 @@ import { loadApiConfig } from './config.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { publicRoutes } from './routes/public.ts';
 import { tmdbRoutes } from './routes/tmdb.ts';
+import { trailerRoutes } from './routes/trailers.ts';
 
 const config = loadApiConfig();
 env(); // падаем сразу, если общий конфиг неполный
@@ -28,6 +29,7 @@ app.get('/healthz', async () => ({ ok: true }));
 await app.register(publicRoutes, { prefix: '/v1' });
 await app.register(adminRoutes, { prefix: '/api/admin', config });
 await app.register(tmdbRoutes, { prefix: '/api/admin/tmdb' });
+await app.register(trailerRoutes, { prefix: '/api/admin/trailers' });
 
 // Собранная админка (SPA) на /admin/.
 const adminDist = config.ADMIN_DIST ?? fileURLToPath(new URL('../../admin/dist', import.meta.url));

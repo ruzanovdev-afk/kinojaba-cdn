@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type TmdbKind, type TmdbState } from './api.ts';
+import { api, type TmdbKind, type TmdbState, type VideoKind, type VideoStatus } from './api.ts';
 import { CatalogItem } from './catalog/CatalogItem.tsx';
 import { CatalogList } from './catalog/CatalogList.tsx';
 import { CatalogStatus } from './catalog/CatalogStatus.tsx';
@@ -9,13 +9,13 @@ import { VideoDetail } from './VideoDetail.tsx';
 import { VideoList } from './VideoList.tsx';
 
 type Route =
-  | { page: 'videos' }
+  | { page: 'videos'; kind?: VideoKind; status?: VideoStatus }
   | { page: 'video'; id: string }
   | { page: 'catalog-status' }
   | { page: 'catalog-list'; kind: TmdbKind; state?: TmdbState }
   | { page: 'catalog-item'; kind: TmdbKind; id: number };
 
-/** Hash-маршруты: #/, #/v/<id>, #/catalog, #/catalog/<kind>[?state=], #/catalog/<kind>/<id>. */
+/** Hash-маршруты: #/[?kind=&status=], #/v/<id>, #/catalog, #/catalog/<kind>[?state=], #/catalog/<kind>/<id>. */
 function parseRoute(hash: string): Route {
   const [path = '', query = ''] = hash.replace(/^#/, '').split('?');
   const parts = path.split('/').filter(Boolean);
@@ -27,7 +27,12 @@ function parseRoute(hash: string): Route {
     const state = new URLSearchParams(query).get('state') as TmdbState | null;
     return { page: 'catalog-list', kind, state: state ?? undefined };
   }
-  return { page: 'videos' };
+  const q = new URLSearchParams(query);
+  return {
+    page: 'videos',
+    kind: (q.get('kind') as VideoKind | null) ?? undefined,
+    status: (q.get('status') as VideoStatus | null) ?? undefined,
+  };
 }
 
 function useRoute(): Route {
@@ -105,7 +110,9 @@ export function App() {
       )}
 
       <main>
-        {route.page === 'videos' && <VideoList />}
+        {route.page === 'videos' && (
+          <VideoList key={`${route.kind}:${route.status}`} initialKind={route.kind} initialStatus={route.status} />
+        )}
         {route.page === 'video' && <VideoDetail id={route.id} />}
         {route.page === 'catalog-status' && <CatalogStatus />}
         {route.page === 'catalog-list' && <CatalogList key={route.kind} kind={route.kind} initialState={route.state} />}

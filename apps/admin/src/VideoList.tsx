@@ -1,23 +1,24 @@
 import { useState } from 'react';
 import { AddVideo } from './AddVideo.tsx';
-import { api, type VideoStatus } from './api.ts';
+import { api, type VideoKind, type VideoStatus } from './api.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { STATUS_LABEL, formatBytes, formatDate, formatDuration } from './format.ts';
-import { StatusBadge } from './StatusBadge.tsx';
+import { StatusBadge, TrailerTag } from './StatusBadge.tsx';
 import { usePolling } from './usePolling.ts';
 
 const PAGE = 50;
 const DONE = new Set<VideoStatus>(['ready', 'failed']);
 
-export function VideoList() {
-  const [status, setStatus] = useState<VideoStatus | ''>('');
+export function VideoList({ initialKind, initialStatus }: { initialKind?: VideoKind; initialStatus?: VideoStatus }) {
+  const [status, setStatus] = useState<VideoStatus | ''>(initialStatus ?? '');
+  const [kind, setKind] = useState<VideoKind | ''>(initialKind ?? '');
   const [offset, setOffset] = useState(0);
 
   const { data, error, reload } = usePolling(
-    () => api.list({ status: status || undefined, limit: PAGE, offset }),
+    () => api.list({ status: status || undefined, kind: kind || undefined, limit: PAGE, offset }),
     // Опрашиваем, пока на странице есть незавершённые видео.
     (d) => d.items.some((v) => !DONE.has(v.status)),
-    `${status}:${offset}`,
+    `${status}:${kind}:${offset}`,
   );
 
   return (
@@ -38,6 +39,17 @@ export function VideoList() {
               {v}
             </option>
           ))}
+        </select>
+        <select
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value as VideoKind | '');
+            setOffset(0);
+          }}
+        >
+          <option value="">Видео и трейлеры</option>
+          <option value="main">Только видео</option>
+          <option value="trailer">Только трейлеры</option>
         </select>
         <span className="muted">{data ? `Всего: ${data.total}` : ''}</span>
         <button className="link" onClick={() => void reload()}>
@@ -64,7 +76,10 @@ export function VideoList() {
             <tr key={v.id} onClick={() => (location.hash = `#/v/${v.id}`)}>
               <td className="thumb">{v.posterUrl ? <img src={v.posterUrl} alt="" loading="lazy" /> : <div />}</td>
               <td>
-                <div className="title">{v.title || <span className="muted">Без названия</span>}</div>
+                <div className="title">
+                  {v.kind === 'trailer' && <TrailerTag language={v.language} />}
+                  {v.title || <span className="muted">Без названия</span>}
+                </div>
                 {v.error && v.status === 'failed' && <div className="error small">{v.error.split('\n')[0]}</div>}
               </td>
               <td>

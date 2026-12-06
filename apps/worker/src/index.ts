@@ -1,4 +1,4 @@
-import { type Job, UnrecoverableError, Worker } from 'bullmq';
+import { DelayedError, type Job, UnrecoverableError, Worker } from 'bullmq';
 import {
   closeDb,
   closeQueues,
@@ -11,11 +11,14 @@ import {
   type TmdbKind,
   TMDB_KINDS,
   tmdbQueue,
+  type TrailersJob,
+  trailersQueue,
   type TranscodeJob,
 } from '@kcdn/core';
 import { processItem, startCrawler } from './tmdb/crawler.ts';
 import { resetItem, syncChanges, syncExports, syncReference } from './tmdb/sync.ts';
-import { ingestUrl } from './ingest.ts';
+import { classifyYtdlpError, ingestUrl } from './ingest.ts';
+import { planTrailers, startCooldown, trailersBlocked, trailersResumeAt } from './trailers/planner.ts';
 import { transcodeVideo } from './transcode.ts';
 import { getVideo, throttledProgress, updateVideo } from './videos.ts';
 
@@ -37,11 +40,25 @@ async function onError(job: Job, videoId: string, retryStatus: 'downloading' | '
   await updateVideo(videoId, isLastAttempt(job, err) ? { status: 'failed', error: message } : { status: retryStatus, error: message });
 }
 
-async function processIngest(job: Job<IngestJob>): Promise<void> {
+/** Откладывает задачу, не тратя попытку: BullMQ вернёт её в очередь в указанное время. */
+async function postpone(job: Job, token: string | undefined, until: number, why: string): Promise<never> {
+  log(job, `откладываю до ${new Date(until).toISOString()}: ${why}`);
+  await job.moveToDelayed(until, token);
+  throw new DelayedError();
+}
+
+async function processIngest(job: Job<IngestJob>, token?: string): Promise<void> {
   const { videoId } = job.data;
   const video = await getVideo(videoId);
   if (!video) return log(job, 'видео удалено — пропускаю');
   if (!video.sourceUrl) throw new Error('У видео нет ссылки на источник');
+
+  const trailer = video.kind === 'trailer';
+  if (trailer) {
+    // Пауза из админки или YouTube недавно нас заблокировал — даже не пробуем.
+    const blocked = await trailersBlocked({ ignoreEnabled: true });
+    if (blocked) return postpone(job, token, await trailersResumeAt(), blocked);
+  }
 
   await updateVideo(videoId, { status: 'downloading', progress: 0, error: null });
   try {
@@ -59,10 +76,18 @@ async function processIngest(job: Job<IngestJob>): Promise<void> {
       originalKey: result.originalKey,
       sizeBytes: result.sizeBytes,
     });
-    await enqueueTranscode(videoId);
+    await enqueueTranscode(videoId, video.kind);
   } catch (err) {
-    await onError(job, videoId, 'downloading', err);
-    throw err;
+    const verdict = classifyYtdlpError(errorText(err));
+    if (trailer && verdict === 'blocked') {
+      const until = await startCooldown();
+      await updateVideo(videoId, { status: 'downloading', error: 'YouTube блокирует скачивание — пауза трейлеров' });
+      return postpone(job, token, until + Math.floor(Math.random() * 60_000), 'YouTube блокирует скачивание');
+    }
+    // Удалённый/приватный ролик не появится от повтора — сразу failed.
+    const final = verdict === 'unavailable' ? new UnrecoverableError(errorText(err)) : err;
+    await onError(job, videoId, 'downloading', final);
+    throw final;
   }
 }
 
@@ -98,6 +123,11 @@ async function processTranscode(job: Job<TranscodeJob>): Promise<void> {
   }
 }
 
+async function processTrailers(job: Job<TrailersJob>): Promise<void> {
+  const created = await planTrailers((m) => console.log(m));
+  void job.log(`поставлено трейлеров: ${created}`);
+}
+
 async function processTmdb(job: Job<TmdbJob>): Promise<void> {
   const say = (m: string) => {
     console.log(`[tmdb:${job.data.type}] ${m}`);
@@ -124,10 +154,11 @@ async function processTmdb(job: Job<TmdbJob>): Promise<void> {
 const concurrency = (name: string, fallback: number) => Number(process.env[name] ?? fallback) || fallback;
 
 /**
- * Роли процесса: ingest, transcode, tmdb (очередь синхронизаций + краулер).
+ * Роли процесса: ingest, transcode, tmdb (очередь синхронизаций + краулер),
+ * trailers (планировщик + свои очереди скачивания и транскодинга трейлеров).
  * По умолчанию — все; на выделенных серверах, например, WORKER_ROLES=transcode.
  */
-const ROLES = ['ingest', 'transcode', 'tmdb'] as const;
+const ROLES = ['ingest', 'transcode', 'tmdb', 'trailers'] as const;
 type Role = (typeof ROLES)[number];
 const roles = new Set<Role>(
   (process.env.WORKER_ROLES || ROLES.join(','))
@@ -181,6 +212,43 @@ if (roles.has('tmdb')) {
     console.warn('TMDB_TOKEN не задан — синхронизация каталога и краулер ждут токена');
   }
 }
+if (roles.has('trailers')) {
+  // Скачивание и транскодинг — разные очереди: пока ffmpeg кодирует один трейлер,
+  // yt-dlp качает следующие. Общий объём работы ограничивает планировщик (TRAILERS_MAX_INFLIGHT).
+  const trailerWorkers = [
+    new Worker<IngestJob>(QUEUES.trailerIngest, processIngest, {
+      connection: redisConnection(),
+      concurrency: concurrency('TRAILER_INGEST_CONCURRENCY', 3),
+      lockDuration: 120_000,
+    }),
+    new Worker<TranscodeJob>(QUEUES.trailerTranscode, processTranscode, {
+      connection: redisConnection(),
+      concurrency: concurrency('TRAILER_TRANSCODE_CONCURRENCY', 1),
+      lockDuration: 120_000,
+    }),
+  ];
+  workers.push(
+    ...trailerWorkers,
+    new Worker<TrailersJob>(QUEUES.trailers, processTrailers, { connection: redisConnection(), concurrency: 1 }),
+  );
+
+  // Освободилось место в конвейере — сразу доливаем, не дожидаясь расписания.
+  let planTimer: NodeJS.Timeout | undefined;
+  const planSoon = () => {
+    if (planTimer) return;
+    planTimer = setTimeout(() => {
+      planTimer = undefined;
+      planTrailers((m) => console.log(m)).catch((err) => console.error('планировщик трейлеров:', err));
+    }, 5_000);
+  };
+  trailerWorkers[1]!.on('completed', planSoon).on('failed', planSoon);
+  trailerWorkers[0]!.on('failed', planSoon);
+
+  await trailersQueue().upsertJobScheduler('trailers-plan', { every: 10 * 60_000 }, { name: 'plan', data: { type: 'plan' } });
+  if (!env().TRAILERS_ENABLED) console.warn('TRAILERS_ENABLED=false — трейлеры не планируются (ручные перезапуски работают)');
+  planSoon();
+}
+
 const crawler = roles.has('tmdb') ? startCrawler((m) => console.log(m)) : { stop: async () => {} };
 
 for (const w of workers) {
