@@ -3,6 +3,7 @@ import { api, type TmdbKind, type TmdbState } from '../api.ts';
 import { formatDate } from '../format.ts';
 import { usePolling } from '../usePolling.ts';
 import { CATALOG_KINDS, KIND_LABEL, STATE_LABEL, fmtNum } from './common.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { TrailersPanel } from './TrailersPanel.tsx';
 
 const STATES: TmdbState[] = ['ok', 'pending', 'not_found', 'error'];
@@ -136,6 +137,8 @@ export function CatalogStatus() {
         </tbody>
       </table>
       <p className="muted small">Счётчики обновляются раз в 30 с ({formatDate(data.countsAt)}).</p>
+
+      <SettingsPanel />
 
       <TrailersPanel />
 

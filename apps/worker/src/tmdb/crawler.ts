@@ -1,4 +1,5 @@
-import { env, sharedRedis, TMDB_PAUSED_KEY, TMDB_RATE_KEY } from '@kcdn/core';
+import { db, env, getSettings, passesRating, sharedRedis, TMDB_PAUSED_KEY, TMDB_RATE_KEY, tmdbItems } from '@kcdn/core';
+import { and, eq } from 'drizzle-orm';
 import { TmdbFatal, TmdbNotFound, tmdbFetch } from './client.ts';
 import { episodesOf, extractColumns, type ItemRef, itemRequest, seasonsOf } from './extract.ts';
 import {
@@ -42,7 +43,13 @@ export async function processItem(ref: ItemRef & { popularity?: number | null })
   await saveFetched(ref, data, cols);
 
   if (ref.kind === 'tv') {
-    await upsertSeasons(seasonsOf(ref.id, data));
+    // Сериал ниже порога рейтинга из админки: только карточка, без сезонов и эпизодов.
+    const skip = !passesRating(cols.voteAverage, (await getSettings()).catalogMinRating);
+    await db()
+      .update(tmdbItems)
+      .set({ childrenSkipped: skip })
+      .where(and(eq(tmdbItems.kind, 'tv'), eq(tmdbItems.id, ref.id)));
+    if (!skip) await upsertSeasons(seasonsOf(ref.id, data));
   } else if (ref.kind === 'season' && ref.parentId != null) {
     await upsertEpisodes(episodesOf(ref.parentId, data, ref.popularity ?? null), e.TMDB_EPISODE_DETAILS);
   }

@@ -631,3 +631,17 @@ details.section[open] > summary::before {
     width: 140px;
   }
 }
+
+.settings {
+  display: grid;
+  gap: 12px;
+}
+.settings label {
+  display: grid;
+  grid-template-columns: 1fr 90px;
+  gap: 4px 12px;
+  align-items: center;
+}
+.settings label .small {
+  grid-column: 1 / -1;
+}

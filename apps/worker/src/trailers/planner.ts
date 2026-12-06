@@ -3,6 +3,7 @@ import {
   db,
   enqueueIngest,
   env,
+  getSettings,
   newVideoId,
   sharedRedis,
   TRAILERS_COOLDOWN_KEY,
@@ -80,6 +81,7 @@ export async function planTrailers(log: (msg: string) => void): Promise<number> 
 
   try {
     const e = env();
+    const { trailersMinRating } = await getSettings();
     const dailyLeft = e.TRAILERS_DAILY_LIMIT > 0 ? e.TRAILERS_DAILY_LIMIT - (await trailersToday()) : Infinity;
     let budget = Math.min(e.TRAILERS_MAX_INFLIGHT - (await inflightTrailers()), dailyLeft);
     let created = 0;
@@ -92,6 +94,7 @@ export async function planTrailers(log: (msg: string) => void): Promise<number> 
           WHERE kind IN ('movie', 'tv') AND state = 'ok'
             AND (trailers_checked_at IS NULL OR trailers_checked_at < fetched_at)
             AND coalesce(popularity, 0) >= ${e.TRAILERS_MIN_POPULARITY}
+            AND coalesce(vote_average, 0) >= ${trailersMinRating}
           ORDER BY popularity DESC NULLS LAST
           LIMIT ${CANDIDATES_PER_ROUND}
           FOR UPDATE SKIP LOCKED

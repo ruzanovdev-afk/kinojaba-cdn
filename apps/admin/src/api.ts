@@ -127,6 +127,16 @@ export interface TrailersStatus {
   queues: { ingest: JobCounts; transcode: JobCounts };
 }
 
+export interface Settings {
+  catalogMinRating: number;
+  trailersMinRating: number;
+}
+
+export interface SettingsSaved {
+  settings: Settings;
+  applied?: { droppedChildren: number; requeuedShows: number };
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -179,6 +189,11 @@ export const api = {
   retry: (id: string) => request<{ video: Video }>('POST', `/videos/${id}/retry`),
   remove: (id: string, force = false) =>
     request<{ ok: true }>('DELETE', `/videos/${id}${force ? '?force=true' : ''}`),
+
+  settings: {
+    get: () => request<{ settings: Settings }>('GET', '/settings'),
+    save: (patch: Partial<Settings>) => request<SettingsSaved>('PATCH', '/settings', patch),
+  },
 
   trailers: {
     status: () => request<TrailersStatus>('GET', '/trailers/status'),

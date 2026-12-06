@@ -133,6 +133,8 @@ export const tmdbItems = pgTable(
     exportSeenAt: date('export_seen_at'),
     // Планировщик трейлеров уже смотрел эту запись; повторно — только если data обновилась позже.
     trailersCheckedAt: timestamp('trailers_checked_at', { withTimezone: true }),
+    // Сериал ниже порога рейтинга: сезоны и эпизоды не ставились в очередь краулера.
+    childrenSkipped: boolean('children_skipped').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -175,6 +177,13 @@ export type NewTmdbItem = typeof tmdbItems.$inferInsert;
 export const tmdbReference = pgTable('tmdb_reference', {
   key: text('key').primaryKey(),
   data: jsonb('data').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Настройки, которые меняются из админки без перезапуска (ключ → JSON-значение). */
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
