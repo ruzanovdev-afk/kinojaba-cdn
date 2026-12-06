@@ -20,6 +20,22 @@ export function parseYtdlpProgress(line: string): number | undefined {
   return m ? Math.min(100, Math.floor(Number(m[1]))) : undefined;
 }
 
+/**
+ * blocked — YouTube режет нас как бота или по частоте: повтор поможет только после паузы.
+ * unavailable — ролик удалён, приватный, заблокирован: повтор не поможет никогда.
+ */
+export function classifyYtdlpError(message: string): 'blocked' | 'unavailable' | null {
+  if (/confirm you.?re not a bot|HTTP Error 429|Too Many Requests|rate-limited/i.test(message)) return 'blocked';
+  if (
+    /Video unavailable|Private video|This video has been removed|account associated with this video has been terminated|copyright claim|is not available in your country|members-only|Sign in to confirm your age|age-restricted/i.test(
+      message,
+    )
+  ) {
+    return 'unavailable';
+  }
+  return null;
+}
+
 export interface IngestHooks {
   onProgress?: (percent: number) => void;
   onTitle?: (title: string) => Promise<void> | void;
@@ -43,7 +59,9 @@ async function downloadYoutube(url: string, dir: string, hooks: IngestHooks): Pr
     [
       '--no-playlist',
       '-f', 'bv*+ba/b',
-      '-S', 'res,fps,br',
+      // proto раньше br: при равном разрешении берём обычный https (DASH), а не HLS-фрагменты —
+      // их MPEG-TS без меток времени ffmpeg не склеивает («Postprocessing: Conversion failed!»).
+      '-S', 'res,fps,proto,br',
       '--merge-output-format', 'mkv',
       '--newline',
       '--progress-template', 'download:PROGRESS %(progress._percent_str)s',

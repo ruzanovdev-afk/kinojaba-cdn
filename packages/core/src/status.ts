@@ -22,3 +22,7 @@ export function isActive(status: VideoStatus): boolean {
 export function canRetry(status: VideoStatus): boolean {
   return status === 'failed' || status === 'ready';
 }
+
+/** main — обычное видео (загрузка или ссылка), trailer — трейлер из каталога TMDB, скачанный автоматически. */
+export const VIDEO_KINDS = ['main', 'trailer'] as const;
+export type VideoKind = (typeof VIDEO_KINDS)[number];

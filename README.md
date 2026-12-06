@@ -24,7 +24,7 @@
 | --- | --- |
 | `packages/core` | env (zod), схема БД и миграции (Drizzle), S3-клиент и настройка бакетов, очереди BullMQ, лесенка качеств, `playbackUrl()` |
 | `apps/api` | Fastify: публичный `/v1`, админский `/api/admin`, раздача собранной админки на `/admin/` |
-| `apps/worker` | процессоры очередей `ingest` (yt-dlp / HTTP) и `transcode` (ffmpeg → HLS) |
+| `apps/worker` | процессоры очередей `ingest` (yt-dlp / HTTP), `transcode` (ffmpeg → HLS), краулер TMDB и планировщик трейлеров |
 | `apps/admin` | Vite + React: список, загрузка, добавление по ссылке, карточка с плеером hls.js |
 
 ## Быстрый старт (всё в Docker)
@@ -71,6 +71,7 @@ npm run transcode-file -w @kcdn/worker -- input.mp4 out-dir
 
 - `GET /v1/videos/:id` → `{ id, title, status, durationSec, width, height, hlsUrl, posterUrl, renditions }`. Ссылки есть только у `ready`.
 - `GET /v1/videos/:id/master.m3u8` → 302 на HLS: эту ссылку можно сразу вставлять в плеер.
+- `GET /v1/trailers?tmdbKind=movie&tmdbId=550` → `{ items: [...] }` — готовые трейлеры фильма или сериала (у каждого есть `language`).
 
 Админский (`/api/admin`, cookie-сессия после `POST /login` или `Authorization: Bearer <ADMIN_API_KEYS>`):
 
@@ -80,7 +81,7 @@ npm run transcode-file -w @kcdn/worker -- input.mp4 out-dir
 | POST | `/videos/:id/upload/parts` | `{partNumbers:[1,2,…]}` → presigned-ссылки (до 100 за раз) |
 | POST | `/videos/:id/upload/complete` | `{parts:[{partNumber, etag}]}` |
 | POST | `/videos/:id/upload/abort` | отменить загрузку и удалить запись |
-| GET | `/videos?status=&limit=&offset=` | список |
+| GET | `/videos?status=&kind=&limit=&offset=` | список (`kind`: `main` или `trailer`) |
 | GET / PATCH | `/videos/:id` | карточка / `{title}` |
 | POST | `/videos/:id/retry` | перезапуск (`failed`) или перекодирование (`ready`) |
 | DELETE | `/videos/:id[?force=true]` | удаляет запись, HLS и оригинал |
@@ -98,6 +99,24 @@ npm run transcode-file -w @kcdn/worker -- input.mp4 out-dir
 - **Связь с видео:** в карточке видео — поиск по каталогу и привязка к фильму/сериалу/сезону/эпизоду; `GET /v1/videos/:id` отдаёт `tmdb: { kind, id }`.
 
 Админ-API каталога — `/api/admin/tmdb`: `items` (список и поиск по названию, TMDB ID и IMDb ID), `items/:kind/:id` (полная запись), `items/:kind/:id/refresh`, `status`, `sync/{exports|changes|reference}`, `crawler/{pause|resume}`, `reference`.
+
+## Трейлеры с YouTube
+
+Воркер с ролью `trailers` сам качает трейлеры фильмов и сериалов из каталога TMDB, начиная с самых популярных. Включается `TRAILERS_ENABLED=true`.
+
+```
+планировщик (каждые 10 мин и сразу, как освободилось место)
+   │  берёт movie/tv по популярности, выбирает лучший трейлер YouTube на каждый язык TRAILERS_LANGUAGES
+   ▼  создаёт видео kind=trailer, привязанное к записи каталога
+trailer-ingest (yt-dlp, TRAILER_INGEST_CONCURRENCY=3) ─► trailer-transcode (ffmpeg, TRAILER_TRANSCODE_CONCURRENCY=1) ─► ready
+```
+
+- **Отдельные очереди:** трейлеры не задерживают ручные загрузки и могут жить на своих серверах (`WORKER_ROLES=trailers`). Скачивание и транскодинг — разные очереди, поэтому yt-dlp качает следующие трейлеры, пока ffmpeg кодирует текущий.
+- **Лимиты на весь кластер:** не больше `TRAILERS_MAX_INFLIGHT` (20) трейлеров одновременно в работе и `TRAILERS_DAILY_LIMIT` (300) новых за сутки; `TRAILERS_MIN_POPULARITY` отсекает безвестные записи. Планировщик один на кластер (блокировка в Redis), поэтому лимиты не превышаются при любом числе воркеров.
+- **Выбор:** трейлер важнее тизера, затем официальный, затем больший размер и свежесть. Один трейлер на запись и язык (уникальный индекс). Запись просматривается один раз; повторно — когда TMDB обновил её данные (так подтягивается появившийся позже русский трейлер).
+- **Защита от бана:** «подтвердите, что вы не бот» или 429 от YouTube ставит паузу всем трейлерным воркерам на `TRAILERS_COOLDOWN_MINUTES` (60), задачи откладываются без траты попыток. Удалённые и приватные ролики сразу помечаются `failed`.
+- **Управление:** «Каталог TMDB» → блок «Трейлеры»: в работе, за сутки, ошибки, пауза/продолжить, «добавить в очередь сейчас». В списке видео — фильтр «Только трейлеры». Админ-API: `/api/admin/trailers/{status|pause|resume|plan}`.
+- Качество — как у обычных видео (до 2160p). Удалённый вручную трейлер планировщик заново не скачает, пока TMDB не обновит запись.
 
 ## Хранилище
 

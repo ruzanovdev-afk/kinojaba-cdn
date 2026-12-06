@@ -21,6 +21,7 @@ import {
   originalPrefix,
   PART_SIZE,
   presignParts,
+  VIDEO_KINDS,
   VIDEO_STATUSES,
   tmdbItems,
   type Video,
@@ -60,6 +61,7 @@ const createSchema = z.discriminatedUnion('source', [
 
 const listSchema = z.object({
   status: z.enum(VIDEO_STATUSES).optional(),
+  kind: z.enum(VIDEO_KINDS).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -183,8 +185,11 @@ export async function adminRoutes(app: FastifyInstance, opts: { config: ApiConfi
   app.get('/videos', async (req, reply) => {
     const parsed = listSchema.safeParse(req.query);
     if (!parsed.success) return badRequest(reply, parsed.error);
-    const { status, limit, offset } = parsed.data;
-    const where: SQL | undefined = status ? and(eq(videos.status, status)) : undefined;
+    const { status, kind, limit, offset } = parsed.data;
+    const where: SQL | undefined = and(
+      status ? eq(videos.status, status) : undefined,
+      kind ? eq(videos.kind, kind) : undefined,
+    );
     const [items, [total]] = await Promise.all([
       db().select().from(videos).where(where).orderBy(desc(videos.createdAt)).limit(limit).offset(offset),
       db().select({ n: count() }).from(videos).where(where),
@@ -233,12 +238,12 @@ export async function adminRoutes(app: FastifyInstance, opts: { config: ApiConfi
       ));
     if (hasOriginal) {
       const updated = await update(video.id, { status: 'queued', progress: 0, error: null });
-      await enqueueTranscode(video.id);
+      await enqueueTranscode(video.id, video.kind);
       return { video: adminVideo(updated) };
     }
     if (!video.sourceUrl) return reply.code(409).send({ error: 'Нет ни оригинала, ни ссылки на источник' });
     const updated = await update(video.id, { status: 'downloading', progress: 0, error: null });
-    await enqueueIngest(video.id);
+    await enqueueIngest(video.id, video.kind);
     return { video: adminVideo(updated) };
   });
 

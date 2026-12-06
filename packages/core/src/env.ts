@@ -46,6 +46,22 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+
+  // ── Трейлеры с YouTube (роль воркера trailers) ──
+  TRAILERS_ENABLED: bool,
+  // Языки трейлеров по порядку; на запись — до одного трейлера на каждый язык.
+  TRAILERS_LANGUAGES: z
+    .string()
+    .default('ru,en')
+    .transform((v) => v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)),
+  // Сколько трейлеров одновременно в работе (скачивание + очередь + транскодинг) на весь кластер.
+  TRAILERS_MAX_INFLIGHT: z.coerce.number().int().min(1).default(20),
+  // Сколько новых трейлеров ставить за сутки (UTC); 0 — без лимита.
+  TRAILERS_DAILY_LIMIT: z.coerce.number().int().min(0).default(300),
+  // Не брать записи популярнее ниже этого порога.
+  TRAILERS_MIN_POPULARITY: z.coerce.number().min(0).default(0),
+  // Пауза после блокировки YouTube («подтвердите, что вы не бот», 429).
+  TRAILERS_COOLDOWN_MINUTES: z.coerce.number().int().min(1).default(60),
 });
 
 export type Env = z.infer<typeof schema>;

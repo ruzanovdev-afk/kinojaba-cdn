@@ -278,6 +278,11 @@ table.videos {
   background: color-mix(in srgb, var(--warn) 18%, transparent);
   color: var(--warn);
 }
+.badge-trailer {
+  margin-right: 6px;
+  font-weight: 400;
+  vertical-align: 1px;
+}
 
 .pager {
   display: flex;
