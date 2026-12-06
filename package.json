@@ -1,0 +1,27 @@
+{
+  "name": "kinojaba-cdn",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev:api": "npm run dev -w @kcdn/api",
+    "dev:worker": "npm run dev -w @kcdn/worker",
+    "dev:admin": "npm run dev -w @kcdn/admin",
+    "build": "npm run build -w @kcdn/admin",
+    "start:api": "npm run start -w @kcdn/api",
+    "start:worker": "npm run start -w @kcdn/worker",
+    "db:generate": "npm run db:generate -w @kcdn/core",
+    "db:migrate": "npm run db:migrate -w @kcdn/core",
+    "s3:setup": "npm run s3:setup -w @kcdn/core",
+    "hash-password": "tsx scripts/hash-password.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @kcdn/admin",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

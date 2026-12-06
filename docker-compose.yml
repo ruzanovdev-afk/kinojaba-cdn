@@ -1,0 +1,99 @@
+# Полный локальный стенд: docker compose up --build
+# Админка: http://localhost:3000/admin/
+# Локальный S3 — SeaweedFS (MinIO больше не публикует community-образы).
+# В проде вместо него любой S3: AWS, R2, Selectel, Yandex и т. д.
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://kcdn:kcdn@postgres:5432/kcdn
+  REDIS_URL: redis://redis:6379
+  S3_ENDPOINT: http://s3:8333
+  # Браузер ходит в S3 через проброшенный порт — presigned-ссылки подписываем под него.
+  S3_PUBLIC_ENDPOINT: http://localhost:9000
+  S3_REGION: us-east-1
+  S3_ACCESS_KEY_ID: kcdn-local
+  S3_SECRET_ACCESS_KEY: kcdn-local-secret
+  S3_FORCE_PATH_STYLE: 'true'
+  S3_MEDIA_BUCKET: media
+  S3_ORIGINALS_BUCKET: originals
+  PUBLIC_BASE_URL: http://localhost:9000/media
+  # Каталог TMDB: токен — из .env (v4 Read Access Token).
+  TMDB_TOKEN: ${TMDB_TOKEN:-}
+  TMDB_RPS: ${TMDB_RPS:-40}
+  TMDB_LANGUAGE: ${TMDB_LANGUAGE:-ru-RU}
+  TMDB_CRAWLER_CONCURRENCY: ${TMDB_CRAWLER_CONCURRENCY:-16}
+  TMDB_EPISODE_DETAILS: ${TMDB_EPISODE_DETAILS:-true}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kcdn
+      POSTGRES_PASSWORD: kcdn
+      POSTGRES_DB: kcdn
+    ports: ['5432:5432']
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kcdn']
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    # BullMQ требует noeviction и сохранность данных очереди.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports: ['6379:6379']
+    volumes: [redis:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      retries: 30
+
+  s3:
+    image: chrislusf/seaweedfs:latest
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -s3.allowedOrigins=*
+    ports: ['9000:8333']
+    volumes:
+      - s3:/data
+      - ./infra/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8333/status || exit 1']
+      interval: 3s
+      retries: 40
+
+  api:
+    build: { context: ., target: api }
+    environment:
+      <<: *app-env
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      # Обязателен: npm run hash-password -- 'пароль' → .env
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?set ADMIN_PASSWORD_HASH in .env}
+      ADMIN_API_KEYS: ${ADMIN_API_KEYS:-}
+    ports: ['3000:3000']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      s3: { condition: service_healthy }
+
+  worker:
+    build: { context: ., target: worker }
+    environment:
+      <<: *app-env
+      TRANSCODE_CONCURRENCY: '1'
+      YTDLP_EXTRA_ARGS: ${YTDLP_EXTRA_ARGS:-}
+    volumes: [scratch:/scratch]
+    depends_on:
+      api: { condition: service_started }
+    # Масштабирование: docker compose up --scale worker=3
+    stop_grace_period: 30s
+
+volumes:
+  pg:
+  redis:
+  s3:
+  scratch:

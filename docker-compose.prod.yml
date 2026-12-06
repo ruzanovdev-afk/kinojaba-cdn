@@ -1,0 +1,154 @@
+# Продакшен: один сервер (Caddy + API + воркер + Postgres + Redis + бэкапы).
+# S3 и CDN — внешние сервисы. Запуск: ./scripts/prod.sh up -d --build
+# Подробно — DEPLOY.md.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 50m
+    max-file: '5'
+
+x-app: &app
+  restart: unless-stopped
+  logging: *logging
+  env_file: .env.prod
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.prod}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env.prod}
+      ADMIN_ALLOW_IPS: ${ADMIN_ALLOW_IPS:-0.0.0.0/0 ::/0}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    <<: *app
+    build: { context: ., target: api }
+    image: kcdn-api:latest
+    # Наружу не публикуется — только через Caddy.
+    expose: ['3000']
+    environment:
+      COOKIE_SECURE: 'true'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 6
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *app
+    build: { context: ., target: worker }
+    image: kcdn-worker:latest
+    environment:
+      SCRATCH_DIR: /scratch
+    volumes:
+      # Временные файлы транскодинга: 50–100 ГБ на задачу, лучше отдельный NVMe.
+      - ${SCRATCH_PATH:-scratch}:/scratch
+    # Даём ffmpeg/yt-dlp дописать текущий шаг; незавершённое BullMQ перезапустит сам.
+    stop_grace_period: 60s
+    depends_on:
+      api: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kcdn}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-kcdn}
+    # Настройки под выделенный NVMe и ~16 ГБ памяти для БД; правьте под свой сервер.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-4GB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-12GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-32MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-1GB}
+      - -c
+      - max_wal_size=${PG_MAX_WAL_SIZE:-8GB}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=2000
+    shm_size: 1g
+    # По умолчанию — только localhost сервера (psql через ssh-туннель).
+    # Для выносных воркеров — приватный IP (WireGuard/VPC), см. DEPLOY.md.
+    ports: ['${PRIVATE_BIND_IP:-127.0.0.1}:${PG_HOST_PORT:-5432}:5432']
+    volumes:
+      - ${PG_DATA_PATH:-pg}:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-kcdn}']
+      interval: 5s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    # BullMQ: noeviction и персистентность очередей.
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-512mb}
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.prod}
+    ports: ['${PRIVATE_BIND_IP:-127.0.0.1}:${REDIS_HOST_PORT:-6379}:6379']
+    volumes: [redis:/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG']
+      interval: 5s
+      retries: 30
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  backup:
+    build: ./infra/backup
+    image: kcdn-backup:latest
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env.prod
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-kcdn}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-kcdn}
+    volumes:
+      - ${BACKUP_PATH:-backups}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pg:
+  redis:
+  scratch:
+  backups:

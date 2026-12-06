@@ -1,0 +1,161 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  real,
+  serial,
+  smallint,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+import { SOURCE_TYPES, VIDEO_STATUSES } from '../status.ts';
+import { TMDB_KINDS, TMDB_STATES } from '../tmdb.ts';
+
+export const videoStatus = pgEnum('video_status', VIDEO_STATUSES);
+export const tmdbKind = pgEnum('tmdb_kind', TMDB_KINDS);
+export const tmdbState = pgEnum('tmdb_state', TMDB_STATES);
+export const sourceType = pgEnum('source_type', SOURCE_TYPES);
+
+export interface RenditionInfo {
+  name: string;
+  width: number;
+  height: number;
+  videoBitrate: number;
+  playlist: string;
+}
+
+export const videos = pgTable(
+  'videos',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull().default(''),
+    sourceType: sourceType('source_type').notNull(),
+    sourceUrl: text('source_url'),
+    status: videoStatus('status').notNull(),
+    progress: integer('progress').notNull().default(0),
+    error: text('error'),
+
+    durationSec: real('duration_sec'),
+    width: integer('width'),
+    height: integer('height'),
+    fps: real('fps'),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }),
+
+    originalKey: text('original_key'),
+    uploadId: text('upload_id'),
+    hlsPrefix: text('hls_prefix'),
+    posterKey: text('poster_key'),
+    renditions: jsonb('renditions').$type<RenditionInfo[]>(),
+
+    // Привязка к каталогу TMDB: фильм, сериал, сезон или эпизод.
+    tmdbKind: tmdbKind('tmdb_kind'),
+    tmdbId: integer('tmdb_id'),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+    readyAt: timestamp('ready_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('videos_status_idx').on(t.status),
+    index('videos_created_at_idx').on(t.createdAt),
+    index('videos_tmdb_idx').on(t.tmdbKind, t.tmdbId),
+  ],
+);
+
+export type Video = typeof videos.$inferSelect;
+export type NewVideo = typeof videos.$inferInsert;
+
+/**
+ * Каталог TMDB: одна строка на сущность. В data — полный ответ со всеми append_to_response,
+ * в колонках — то, что нужно для списков, поиска и сортировки.
+ * Строка со state='pending' — это и есть задача для краулера.
+ */
+export const tmdbItems = pgTable(
+  'tmdb_items',
+  {
+    kind: tmdbKind('kind').notNull(),
+    id: integer('id').notNull(),
+
+    // Сезоны и эпизоды: id сериала и номера.
+    parentId: integer('parent_id'),
+    seasonNumber: integer('season_number'),
+    episodeNumber: integer('episode_number'),
+
+    title: text('title'),
+    originalTitle: text('original_title'),
+    overview: text('overview'),
+    date: date('date'),
+    year: smallint('year'),
+    popularity: real('popularity'),
+    voteAverage: real('vote_average'),
+    voteCount: integer('vote_count'),
+    imagePath: text('image_path'),
+    backdropPath: text('backdrop_path'),
+    adult: boolean('adult'),
+    imdbId: text('imdb_id'),
+    status: text('status'),
+
+    data: jsonb('data').$type<Record<string, unknown>>(),
+
+    state: tmdbState('state').notNull().default('pending'),
+    priority: smallint('priority').notNull(),
+    attempts: smallint('attempts').notNull().default(0),
+    error: text('error'),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    sourceHash: text('source_hash'),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }),
+    exportSeenAt: date('export_seen_at'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.id] }),
+    // Очередь: сначала популярное любого вида (сезоны хита раньше безвестных фильмов).
+    index('tmdb_items_queue_idx')
+      .on(t.popularity.desc().nullsLast(), t.priority)
+      .where(sql`${t.state} = 'pending'`),
+    index('tmdb_items_list_idx').on(t.kind, t.popularity.desc().nullsLast()),
+    index('tmdb_items_parent_idx').on(t.parentId, t.seasonNumber, t.episodeNumber),
+    index('tmdb_items_state_idx').on(t.kind, t.state),
+    index('tmdb_items_imdb_idx').on(t.imdbId).where(sql`${t.imdbId} IS NOT NULL`),
+    index('tmdb_items_title_trgm_idx').using('gin', sql`${t.title} gin_trgm_ops`),
+    index('tmdb_items_original_title_trgm_idx').using('gin', sql`${t.originalTitle} gin_trgm_ops`),
+  ],
+);
+
+export type TmdbItem = typeof tmdbItems.$inferSelect;
+export type NewTmdbItem = typeof tmdbItems.$inferInsert;
+
+/** Справочники TMDB: жанры, страны, языки, рейтинги, провайдеры, конфигурация. */
+export const tmdbReference = pgTable('tmdb_reference', {
+  key: text('key').primaryKey(),
+  data: jsonb('data').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Журнал синхронизаций для дашборда. */
+export const tmdbSyncRuns = pgTable(
+  'tmdb_sync_runs',
+  {
+    id: serial('id').primaryKey(),
+    type: text('type').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    stats: jsonb('stats').$type<Record<string, number | string>>(),
+    error: text('error'),
+  },
+  (t) => [index('tmdb_sync_runs_started_idx').on(t.startedAt)],
+);

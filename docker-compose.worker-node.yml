@@ -1,0 +1,23 @@
+# Выносной воркер на отдельном сервере (транскодинг, скачивание с YouTube из другой страны и т. п.).
+# Ходит в Postgres и Redis основного сервера по приватной сети (WireGuard/VPC) — см. DEPLOY.md.
+#   docker compose -p kcdn-worker -f docker-compose.worker-node.yml --env-file .env.worker up -d --build
+
+services:
+  worker:
+    build: { context: ., target: worker }
+    image: kcdn-worker:latest
+    restart: unless-stopped
+    env_file: .env.worker
+    environment:
+      SCRATCH_DIR: /scratch
+    volumes:
+      - ${SCRATCH_PATH:-scratch}:/scratch
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: '5'
+
+volumes:
+  scratch:

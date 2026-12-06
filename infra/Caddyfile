@@ -1,0 +1,27 @@
+# HTTPS-сертификат Let's Encrypt выпускается автоматически для {$DOMAIN}.
+# Видео сюда не ходят: HLS отдаётся из S3/CDN, здесь только API и админка.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Админка и админ-API — только с разрешённых адресов (по умолчанию — со всех).
+	@admin_blocked {
+		path /admin /admin/* /api/admin/*
+		not remote_ip {$ADMIN_ALLOW_IPS}
+	}
+	respond @admin_blocked "Forbidden" 403
+
+	reverse_proxy api:3000 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

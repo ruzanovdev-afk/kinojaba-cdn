@@ -1,0 +1,1 @@
+CREATE INDEX "tmdb_items_imdb_idx" ON "tmdb_items" USING btree ("imdb_id") WHERE "tmdb_items"."imdb_id" IS NOT NULL;

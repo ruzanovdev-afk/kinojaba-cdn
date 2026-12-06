@@ -1,0 +1,13 @@
+{
+  "identities": [
+    {
+      "name": "kcdn",
+      "credentials": [{ "accessKey": "kcdn-local", "secretKey": "kcdn-local-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    },
+    {
+      "name": "anonymous",
+      "actions": ["Read:media"]
+    }
+  ]
+}

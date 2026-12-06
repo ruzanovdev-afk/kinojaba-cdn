@@ -1,0 +1,2 @@
+DROP INDEX "tmdb_items_queue_idx";--> statement-breakpoint
+CREATE INDEX "tmdb_items_queue_idx" ON "tmdb_items" USING btree ("popularity" DESC NULLS LAST,"priority") WHERE "tmdb_items"."state" = 'pending';
