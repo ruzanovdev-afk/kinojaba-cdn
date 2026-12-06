@@ -8,6 +8,7 @@ import { closeDb, closeQueues, env } from '@kcdn/core';
 import { registerAuth } from './auth.ts';
 import { loadApiConfig } from './config.ts';
 import { adminRoutes } from './routes/admin.ts';
+import { catalogRoutes } from './routes/catalog.ts';
 import { publicRoutes } from './routes/public.ts';
 import { tmdbRoutes } from './routes/tmdb.ts';
 import { trailerRoutes } from './routes/trailers.ts';
@@ -27,6 +28,7 @@ registerAuth(app, redis, config);
 
 app.get('/healthz', async () => ({ ok: true }));
 await app.register(publicRoutes, { prefix: '/v1' });
+await app.register(catalogRoutes, { prefix: '/v1/catalog' });
 await app.register(adminRoutes, { prefix: '/api/admin', config });
 await app.register(tmdbRoutes, { prefix: '/api/admin/tmdb' });
 await app.register(trailerRoutes, { prefix: '/api/admin/trailers' });

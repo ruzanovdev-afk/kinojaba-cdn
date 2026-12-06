@@ -1,5 +1,5 @@
 {
-  "id": "737a4a22-946b-47b3-abd9-c1a5003197ba",
+  "id": "ec8f14cc-f51c-4a9c-a2f9-b77523662f46",
   "prevId": "db788deb-2236-4192-b5e5-eae9591bb781",
   "version": "7",
   "dialect": "postgresql",
@@ -117,6 +117,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "genre_ids": {
+          "name": "genre_ids",
+          "type": "smallint[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "director_ids": {
+          "name": "director_ids",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cast_ids": {
+          "name": "cast_ids",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "data": {
           "name": "data",
           "type": "jsonb",
@@ -171,12 +189,6 @@
         "export_seen_at": {
           "name": "export_seen_at",
           "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trailers_checked_at": {
-          "name": "trailers_checked_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -287,22 +299,6 @@
           "method": "btree",
           "with": {}
         },
-        "tmdb_items_trailers_idx": {
-          "name": "tmdb_items_trailers_idx",
-          "columns": [
-            {
-              "expression": "popularity",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"tmdb_items\".\"kind\" IN ('movie', 'tv') AND \"tmdb_items\".\"state\" = 'ok'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "tmdb_items_imdb_idx": {
           "name": "tmdb_items_imdb_idx",
           "columns": [
@@ -347,6 +343,100 @@
           "isUnique": false,
           "concurrently": false,
           "method": "gin",
+          "with": {}
+        },
+        "tmdb_items_genre_ids_idx": {
+          "name": "tmdb_items_genre_ids_idx",
+          "columns": [
+            {
+              "expression": "genre_ids",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "tmdb_items_director_ids_idx": {
+          "name": "tmdb_items_director_ids_idx",
+          "columns": [
+            {
+              "expression": "director_ids",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "tmdb_items_cast_ids_idx": {
+          "name": "tmdb_items_cast_ids_idx",
+          "columns": [
+            {
+              "expression": "cast_ids",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "tmdb_items_year_idx": {
+          "name": "tmdb_items_year_idx",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "year",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "popularity",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tmdb_items_indexable_idx": {
+          "name": "tmdb_items_indexable_idx",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"tmdb_items\".\"state\" = 'ok' AND \"tmdb_items\".\"image_path\" IS NOT NULL AND \"tmdb_items\".\"overview\" IS NOT NULL AND \"tmdb_items\".\"vote_count\" >= 20 AND \"tmdb_items\".\"adult\" IS NOT TRUE",
+          "concurrently": false,
+          "method": "btree",
           "with": {}
         }
       },
@@ -473,14 +563,6 @@
           "primaryKey": true,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "video_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'main'"
-        },
         "title": {
           "name": "title",
           "type": "text",
@@ -594,18 +676,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "language": {
-          "name": "language",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "external_key": {
-          "name": "external_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -678,55 +748,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "videos_kind_status_idx": {
-          "name": "videos_kind_status_idx",
-          "columns": [
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "videos_trailer_uniq": {
-          "name": "videos_trailer_uniq",
-          "columns": [
-            {
-              "expression": "tmdb_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tmdb_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "language",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"videos\".\"kind\" = 'trailer'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {},
@@ -770,14 +791,6 @@
         "ok",
         "not_found",
         "error"
-      ]
-    },
-    "public.video_kind": {
-      "name": "video_kind",
-      "schema": "public",
-      "values": [
-        "main",
-        "trailer"
       ]
     },
     "public.video_status": {

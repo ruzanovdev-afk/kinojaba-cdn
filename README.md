@@ -73,6 +73,20 @@ npm run transcode-file -w @kcdn/worker -- input.mp4 out-dir
 - `GET /v1/videos/:id/master.m3u8` → 302 на HLS: эту ссылку можно сразу вставлять в плеер.
 - `GET /v1/trailers?tmdbKind=movie&tmdbId=550` → `{ items: [...] }` — готовые трейлеры фильма или сериала (у каждого есть `language`).
 
+Публичный каталог для сайта (`/v1/catalog`, без авторизации, CORS `*`, `s-maxage=300`). Отдаёт только скачанные (`state='ok'`) и не «взрослые» записи в формате сайта; где к записи привязано готовое видео — поле `video` с `hlsUrl`:
+
+| Путь | |
+| --- | --- |
+| `GET /movie/:id`, `GET /tv/:id` | страница фильма/сериала: описание (рус., иначе англ.), жанры, режиссёры/создатели, актёры, трейлер, возрастной рейтинг и «где посмотреть» (RU), `seasons` у сериала, `video` |
+| `GET /tv/:id/season/:n` | сезон с эпизодами; `video` у сезона и у каждого эпизода; `complete:false` — сезон ещё не скачан |
+| `GET /list?kind=movie\|tv\|all&genre=&year=&director=&actor=&withVideo=1&exclude=&sort=popularity\|rating\|date&page=&limit=` | короткие карточки (только с постером), `hasMore` вместо общего числа |
+| `GET /search?q=&kind=` | поиск по названию |
+| `GET /person/:id` | имя, фото, `role` (director/actor) — пока персона не скачана, из титров её самой известной работы |
+| `GET /genres` | жанры фильмов и сериалов со слагами |
+| `GET /sitemap`, `GET /sitemap?kind=&page=` | число страниц / `id, slug, updatedAt` по 20 000: карточки с постером, описанием и ≥20 голосами, плюс всё с нашим видео |
+
+Слаг строится так же, как на сайте (`slugify(title, year)`); сайт добавляет к нему `-<id>`. Привязка видео к ещё не скачанной записи ставит её в краулер вне очереди.
+
 Админский (`/api/admin`, cookie-сессия после `POST /login` или `Authorization: Bearer <ADMIN_API_KEYS>`):
 
 | Метод | Путь | |

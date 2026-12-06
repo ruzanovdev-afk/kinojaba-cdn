@@ -33,8 +33,15 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1796578180612,
-      "tag": "0004_trailers",
+      "when": 1796577586306,
+      "tag": "0004_public_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796585625923,
+      "tag": "0005_trailers",
       "breakpoints": true
     }
   ]

@@ -11,6 +11,7 @@ import {
   deletePrefix,
   enqueueIngest,
   enqueueTranscode,
+  enqueueTmdb,
   headOriginal,
   hlsPrefix,
   isActive,
@@ -210,10 +211,12 @@ export async function adminRoutes(app: FastifyInstance, opts: { config: ApiConfi
     const { title, tmdb } = parsed.data;
     if (tmdb) {
       const [item] = await db()
-        .select({ id: tmdbItems.id })
+        .select({ id: tmdbItems.id, state: tmdbItems.state })
         .from(tmdbItems)
         .where(and(eq(tmdbItems.kind, tmdb.kind), eq(tmdbItems.id, tmdb.id)));
       if (!item) return reply.code(404).send({ error: `В каталоге нет ${tmdb.kind}/${tmdb.id}` });
+      // Без скачанной карточки фильм не появится на сайте — качаем её вне очереди.
+      if (item.state === 'pending') await enqueueTmdb({ type: 'refresh-item', kind: tmdb.kind, id: tmdb.id });
     }
     const patch: Partial<Video> = {};
     if (title !== undefined) patch.title = title;
