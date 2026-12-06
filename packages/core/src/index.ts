@@ -4,6 +4,7 @@ export * from './ids.ts';
 export * from './keys.ts';
 export * from './source.ts';
 export * from './tmdb.ts';
+export * from './catalog.ts';
 export * from './ladder.ts';
 export * from './playback.ts';
 export * from './s3.ts';

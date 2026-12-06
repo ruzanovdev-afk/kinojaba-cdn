@@ -105,6 +105,11 @@ export const tmdbItems = pgTable(
     imdbId: text('imdb_id'),
     status: text('status'),
 
+    // Для подборок публичного каталога: жанры, режиссёры (у сериала — создатели), главные актёры.
+    genreIds: smallint('genre_ids').array(),
+    directorIds: integer('director_ids').array(),
+    castIds: integer('cast_ids').array(),
+
     data: jsonb('data').$type<Record<string, unknown>>(),
 
     state: tmdbState('state').notNull().default('pending'),
@@ -133,6 +138,16 @@ export const tmdbItems = pgTable(
     index('tmdb_items_imdb_idx').on(t.imdbId).where(sql`${t.imdbId} IS NOT NULL`),
     index('tmdb_items_title_trgm_idx').using('gin', sql`${t.title} gin_trgm_ops`),
     index('tmdb_items_original_title_trgm_idx').using('gin', sql`${t.originalTitle} gin_trgm_ops`),
+    index('tmdb_items_genre_ids_idx').using('gin', t.genreIds),
+    index('tmdb_items_director_ids_idx').using('gin', t.directorIds),
+    index('tmdb_items_cast_ids_idx').using('gin', t.castIds),
+    index('tmdb_items_year_idx').on(t.kind, t.year, t.popularity.desc().nullsLast()),
+    // Публичный каталог отдаёт в sitemap только «содержательные» карточки — их считает этот индекс.
+    index('tmdb_items_indexable_idx')
+      .on(t.kind, t.id)
+      .where(
+        sql`${t.state} = 'ok' AND ${t.imagePath} IS NOT NULL AND ${t.overview} IS NOT NULL AND ${t.voteCount} >= 20 AND ${t.adult} IS NOT TRUE`,
+      ),
   ],
 );
 

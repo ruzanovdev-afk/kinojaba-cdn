@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { TMDB_APPEND, TMDB_PRIORITY, type NewTmdbItem, type TmdbKind } from '@kcdn/core';
+import { peopleColumns, TMDB_APPEND, TMDB_PRIORITY, type NewTmdbItem, type TmdbKind } from '@kcdn/core';
 
 type Json = Record<string, unknown>;
 
@@ -75,6 +75,9 @@ export type Extracted = Pick<
   | 'adult'
   | 'imdbId'
   | 'status'
+  | 'genreIds'
+  | 'directorIds'
+  | 'castIds'
 >;
 
 export function extractColumns(kind: TmdbKind, d: Json): Extracted {
@@ -97,9 +100,21 @@ export function extractColumns(kind: TmdbKind, d: Json): Extracted {
 
   switch (kind) {
     case 'movie':
-      return { ...base, title: str(d.title), originalTitle: str(d.original_title), ...parseDate(d.release_date) };
+      return {
+        ...base,
+        ...peopleColumns(kind, d),
+        title: str(d.title),
+        originalTitle: str(d.original_title),
+        ...parseDate(d.release_date),
+      };
     case 'tv':
-      return { ...base, title: str(d.name), originalTitle: str(d.original_name), ...parseDate(d.first_air_date) };
+      return {
+        ...base,
+        ...peopleColumns(kind, d),
+        title: str(d.name),
+        originalTitle: str(d.original_name),
+        ...parseDate(d.first_air_date),
+      };
     case 'season':
       return {
         ...base,
