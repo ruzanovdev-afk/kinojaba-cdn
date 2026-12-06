@@ -1,5 +1,5 @@
 #!/bin/sh
-# Дамп Postgres (custom-формат) → /backups, опционально — копия в S3.
+# Дамп Postgres из DATABASE_URL (custom-формат) → /backups, опционально — копия в S3.
 #
 #   BACKUP_TMDB_DATA=false  — без данных tmdb_items (каталог восстанавливается из TMDB,
 #                             а это десятки ГБ); схема и всё остальное сохраняются.
@@ -7,6 +7,7 @@
 #   BACKUP_S3_BUCKET=…      — бакет для копий (тот же S3-аккаунт: S3_ENDPOINT, S3_ACCESS_KEY_ID…).
 #   BACKUP_S3_PREFIX=db/    — префикс ключей. Срок хранения задайте lifecycle-правилом бакета.
 set -eu
+. pg-env.sh
 
 stamp=$(date -u +%Y%m%d-%H%M%S)
 file="/backups/kcdn-${stamp}.dump"
@@ -15,9 +16,11 @@ if [ "${BACKUP_TMDB_DATA:-false}" != "true" ]; then
   exclude="--exclude-table-data=tmdb_items"
 fi
 
+# Недописанный дамп при ошибке не оставляем.
+trap 'rm -f "${file}.part"' EXIT
 echo "[$(date -u +%FT%TZ)] дамп → ${file}"
 # shellcheck disable=SC2086
-pg_dump --format=custom --compress=6 --no-owner $exclude --file="${file}.part"
+pg_dump --dbname="${DATABASE_URL}" --format=custom --compress=6 --no-owner $exclude --file="${file}.part"
 mv "${file}.part" "${file}"
 echo "размер: $(du -h "${file}" | cut -f1)"
 

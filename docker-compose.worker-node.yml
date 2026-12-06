@@ -1,5 +1,5 @@
 # Выносной воркер на отдельном сервере (транскодинг, скачивание с YouTube из другой страны и т. п.).
-# Ходит в Postgres и Redis основного сервера по приватной сети (WireGuard/VPC) — см. DEPLOY.md.
+# Postgres — managed (по TLS), Redis — основного сервера по приватной сети (WireGuard/VPC). См. DEPLOY.md.
 #   docker compose -p kcdn-worker -f docker-compose.worker-node.yml --env-file .env.worker up -d --build
 
 services:
@@ -11,6 +11,8 @@ services:
     environment:
       SCRATCH_DIR: /scratch
     volumes:
+      # CA-сертификат managed-Postgres, как на основном сервере.
+      - ./secrets:/run/secrets:ro
       - ${SCRATCH_PATH:-scratch}:/scratch
     stop_grace_period: 60s
     logging:

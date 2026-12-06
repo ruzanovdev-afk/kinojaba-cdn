@@ -8,6 +8,11 @@ const bool = z
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   DATABASE_URL: z.string().min(1),
+  // CA-сертификат managed-Postgres (путь к PEM). Задан — TLS с проверкой сертификата и имени хоста.
+  // Без него TLS задаётся параметром sslmode в DATABASE_URL (require, verify-full с системными CA).
+  DATABASE_CA_CERT: z.string().optional(),
+  // Соединений в пуле на процесс. Сумма по всем процессам должна быть меньше max_connections тарифа.
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
   // S3-совместимое хранилище. Для MinIO/R2 нужен свой endpoint, для AWS — пусто.

@@ -4,7 +4,9 @@
 # В проде вместо него любой S3: AWS, R2, Selectel, Yandex и т. д.
 
 x-app-env: &app-env
-  DATABASE_URL: postgres://kcdn:kcdn@postgres:5432/kcdn
+  # Внешний Postgres (например, managed) — DATABASE_URL в .env; по умолчанию локальный контейнер.
+  DATABASE_URL: ${DATABASE_URL:-postgres://kcdn:kcdn@postgres:5432/kcdn}
+  DATABASE_CA_CERT: ${DATABASE_CA_CERT:-}
   REDIS_URL: redis://redis:6379
   S3_ENDPOINT: http://s3:8333
   # Браузер ходит в S3 через проброшенный порт — presigned-ссылки подписываем под него.
@@ -75,6 +77,8 @@ services:
     build: { context: ., target: api }
     environment:
       <<: *app-env
+      # Сумма пулов API и воркеров должна влезать в max_connections (у Aiven Developer — 12 доступно).
+      DATABASE_POOL_MAX: ${API_DATABASE_POOL_MAX:-10}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       # Обязателен: npm run hash-password -- 'пароль' → .env
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?set ADMIN_PASSWORD_HASH in .env}
@@ -89,6 +93,7 @@ services:
     build: { context: ., target: worker }
     environment:
       <<: *app-env
+      DATABASE_POOL_MAX: ${WORKER_DATABASE_POOL_MAX:-10}
       TRANSCODE_CONCURRENCY: '1'
       YTDLP_EXTRA_ARGS: ${YTDLP_EXTRA_ARGS:-}
       # Все роли, включая trailers. Чтобы трейлеры не делили CPU с основными видео,

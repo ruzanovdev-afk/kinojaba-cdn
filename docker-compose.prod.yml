@@ -1,5 +1,5 @@
-# Продакшен: один сервер (Caddy + API + воркер + Postgres + Redis + бэкапы).
-# S3 и CDN — внешние сервисы. Запуск: ./scripts/prod.sh up -d --build
+# Продакшен: один сервер (Caddy + API + воркер + Redis + бэкапы).
+# Postgres (managed), S3 и CDN — внешние сервисы. Запуск: ./scripts/prod.sh up -d --build
 # Подробно — DEPLOY.md.
 
 x-logging: &logging
@@ -12,6 +12,9 @@ x-app: &app
   restart: unless-stopped
   logging: *logging
   env_file: .env.prod
+  # CA-сертификат managed-Postgres: ./secrets/db-ca.pem → DATABASE_CA_CERT=/run/secrets/db-ca.pem
+  volumes:
+    - ./secrets:/run/secrets:ro
 
 services:
   caddy:
@@ -48,7 +51,6 @@ services:
       start_period: 60s
       retries: 6
     depends_on:
-      postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
   worker:
@@ -58,52 +60,13 @@ services:
     environment:
       SCRATCH_DIR: /scratch
     volumes:
+      - ./secrets:/run/secrets:ro
       # Временные файлы транскодинга: 50–100 ГБ на задачу, лучше отдельный NVMe.
       - ${SCRATCH_PATH:-scratch}:/scratch
     # Даём ffmpeg/yt-dlp дописать текущий шаг; незавершённое BullMQ перезапустит сам.
     stop_grace_period: 60s
     depends_on:
       api: { condition: service_healthy }
-
-  postgres:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    logging: *logging
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-kcdn}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
-      POSTGRES_DB: ${POSTGRES_DB:-kcdn}
-    # Настройки под выделенный NVMe и ~16 ГБ памяти для БД; правьте под свой сервер.
-    command:
-      - postgres
-      - -c
-      - shared_buffers=${PG_SHARED_BUFFERS:-4GB}
-      - -c
-      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-12GB}
-      - -c
-      - work_mem=${PG_WORK_MEM:-32MB}
-      - -c
-      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-1GB}
-      - -c
-      - max_wal_size=${PG_MAX_WAL_SIZE:-8GB}
-      - -c
-      - random_page_cost=1.1
-      - -c
-      - effective_io_concurrency=200
-      - -c
-      - max_connections=100
-      - -c
-      - log_min_duration_statement=2000
-    shm_size: 1g
-    # По умолчанию — только localhost сервера (psql через ssh-туннель).
-    # Для выносных воркеров — приватный IP (WireGuard/VPC), см. DEPLOY.md.
-    ports: ['${PRIVATE_BIND_IP:-127.0.0.1}:${PG_HOST_PORT:-5432}:5432']
-    volumes:
-      - ${PG_DATA_PATH:-pg}:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-kcdn}']
-      interval: 5s
-      retries: 30
 
   redis:
     image: redis:7-alpine
@@ -129,26 +92,24 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
 
+  # Свои логические дампы поверх бэкапов провайдера: у дешёвых тарифов managed-Postgres
+  # нет отката на момент времени, а дамп в S3 спасает и от ошибок вроде случайного DELETE.
   backup:
-    build: ./infra/backup
+    build:
+      context: ./infra/backup
+      # Мажорная версия pg_dump должна быть не ниже версии сервера.
+      args: { PG_MAJOR: '${PG_MAJOR:-18}' }
     image: kcdn-backup:latest
     restart: unless-stopped
     logging: *logging
     env_file: .env.prod
-    environment:
-      PGHOST: postgres
-      PGUSER: ${POSTGRES_USER:-kcdn}
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: ${POSTGRES_DB:-kcdn}
     volumes:
+      - ./secrets:/run/secrets:ro
       - ${BACKUP_PATH:-backups}:/backups
-    depends_on:
-      postgres: { condition: service_healthy }
 
 volumes:
   caddy_data:
   caddy_config:
-  pg:
   redis:
   scratch:
   backups:
