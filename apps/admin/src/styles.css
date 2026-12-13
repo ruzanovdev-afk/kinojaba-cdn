@@ -268,20 +268,13 @@ table.videos {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
   color: var(--danger);
 }
-.badge-transcoding,
-.badge-downloading {
+.badge-transcoding {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
 }
-.badge-queued,
-.badge-awaiting_upload {
+.badge-queued {
   background: color-mix(in srgb, var(--warn) 18%, transparent);
   color: var(--warn);
-}
-.badge-trailer {
-  margin-right: 6px;
-  font-weight: 400;
-  vertical-align: 1px;
 }
 
 .pager {

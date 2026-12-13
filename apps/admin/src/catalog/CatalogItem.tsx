@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ApiError, api, type Json, type TmdbItemResponse, type TmdbKind } from '../api.ts';
 import { formatDate } from '../format.ts';
-import { StatusBadge, TrailerTag } from '../StatusBadge.tsx';
 import { usePolling } from '../usePolling.ts';
 import { JsonTree } from './JsonTree.tsx';
 import { KIND_ONE, StateBadge, displayTitle, fmtMinutes, fmtMoney, fmtNum, fmtRating, href, img, setImageBase, tmdbSiteUrl } from './common.tsx';
@@ -81,7 +80,7 @@ export function CatalogItem({ kind, id }: { kind: TmdbKind; id: number }) {
   }
   if (!data) return error ? <p className="error">{error}</p> : <p className="muted">Загрузка…</p>;
 
-  const { item, children, parent, season, videos } = data;
+  const { item, children, parent, season } = data;
   const d: Json = item.data ?? {};
   const credits = kind === 'tv' || kind === 'season' ? (d.aggregate_credits ?? d.credits) : d.credits;
   const keywords = d.keywords?.keywords ?? d.keywords?.results;
@@ -145,25 +144,6 @@ export function CatalogItem({ kind, id }: { kind: TmdbKind; id: number }) {
 
       <Facts rows={factsFor(kind, d, item.date)} />
       <ExternalIds ids={d.external_ids ?? (item.imdbId ? { imdb_id: item.imdbId } : {})} homepage={d.homepage} />
-
-      {(kind === 'movie' || kind === 'tv' || kind === 'season' || kind === 'episode') && (
-        <Section title="Наши видео" count={videos.length}>
-          {videos.length ? (
-            <div className="children">
-              {videos.map((v) => (
-                <a key={v.id} className="child" href={`#/v/${v.id}`}>
-                  {v.posterUrl ? <img src={v.posterUrl} alt="" /> : <div className="noimg" />}
-                  <span>{v.title || v.id}</span>
-                  {v.kind === 'trailer' && <TrailerTag language={v.language} />}
-                  <StatusBadge video={v} />
-                </a>
-              ))}
-            </div>
-          ) : (
-            <p className="muted small">Пока нет. Привязать видео можно в его карточке.</p>
-          )}
-        </Section>
-      )}
 
       {kind === 'tv' && <Children title="Сезоны" items={children} />}
       {kind === 'season' && <Children title="Эпизоды" items={children} />}
