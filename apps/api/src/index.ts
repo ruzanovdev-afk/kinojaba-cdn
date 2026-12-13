@@ -7,11 +7,8 @@ import { Redis } from 'ioredis';
 import { closeDb, closeQueues, env } from '@kcdn/core';
 import { registerAuth } from './auth.ts';
 import { loadApiConfig } from './config.ts';
-import { adminRoutes } from './routes/admin.ts';
 import { catalogRoutes } from './routes/catalog.ts';
-import { publicRoutes } from './routes/public.ts';
 import { tmdbRoutes } from './routes/tmdb.ts';
-import { trailerRoutes } from './routes/trailers.ts';
 import { settingsRoutes } from './routes/settings.ts';
 
 const config = loadApiConfig();
@@ -20,7 +17,7 @@ env(); // падаем сразу, если общий конфиг неполн
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? 'info' },
   trustProxy: true,
-  bodyLimit: 2 * 1024 * 1024, // видео сюда не идут — только JSON
+  bodyLimit: 2 * 1024 * 1024,
 });
 const redis = new Redis(env().REDIS_URL);
 
@@ -28,11 +25,8 @@ await app.register(cookie);
 registerAuth(app, redis, config);
 
 app.get('/healthz', async () => ({ ok: true }));
-await app.register(publicRoutes, { prefix: '/v1' });
 await app.register(catalogRoutes, { prefix: '/v1/catalog' });
-await app.register(adminRoutes, { prefix: '/api/admin', config });
 await app.register(tmdbRoutes, { prefix: '/api/admin/tmdb' });
-await app.register(trailerRoutes, { prefix: '/api/admin/trailers' });
 await app.register(settingsRoutes, { prefix: '/api/admin/settings' });
 
 // Собранная админка (SPA) на /admin/.

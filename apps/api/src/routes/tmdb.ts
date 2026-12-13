@@ -16,9 +16,7 @@ import {
   tmdbQueue,
   tmdbReference,
   tmdbSyncRuns,
-  videos,
 } from '@kcdn/core';
-import { adminVideo } from '../serialize.ts';
 
 /** Лёгкие колонки для списков — без тяжёлого data. */
 const listColumns = {
@@ -132,7 +130,7 @@ export async function tmdbRoutes(app: FastifyInstance): Promise<void> {
     const light = (conds: SQL | undefined, order: SQL[]) =>
       db().select(listColumns).from(tmdbItems).where(conds).orderBy(...order);
 
-    const [children, parent, season, linked] = await Promise.all([
+    const [children, parent, season] = await Promise.all([
       kind === 'tv'
         ? light(and(eq(tmdbItems.kind, 'season'), eq(tmdbItems.parentId, id)), [...SORTS.number])
         : kind === 'season'
@@ -158,14 +156,9 @@ export async function tmdbRoutes(app: FastifyInstance): Promise<void> {
             [],
           ).then((r) => r[0] ?? null)
         : Promise.resolve(null),
-      db()
-        .select()
-        .from(videos)
-        .where(and(eq(videos.tmdbKind, kind), eq(videos.tmdbId, id)))
-        .orderBy(desc(videos.createdAt)),
     ]);
 
-    return { item, children, parent, season, videos: linked.map(adminVideo), imageBase: env().TMDB_IMAGE_BASE };
+    return { item, children, parent, season, imageBase: env().TMDB_IMAGE_BASE };
   });
 
   /** Перепарсить сейчас; для фильма/сериала/персоны и т. п. можно завести запись по TMDB ID. */

@@ -21,7 +21,6 @@ const schema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
-  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(200 * 1024 ** 3),
   /** Папка собранной админки; по умолчанию apps/admin/dist. */
   ADMIN_DIST: z.string().optional(),
 });

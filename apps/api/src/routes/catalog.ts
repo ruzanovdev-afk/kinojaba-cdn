@@ -6,7 +6,6 @@ import {
   CATALOG_KINDS,
   type CatalogKind,
   type CatalogSeasonSummary,
-  type CatalogVideo,
   cardFromRow,
   db,
   INDEXABLE_MIN_VOTES,
@@ -15,13 +14,10 @@ import {
   titleFromRow,
   tmdbItems,
   tmdbReference,
-  type Video,
-  videos,
 } from '@kcdn/core';
-import { publicVideo } from '../serialize.ts';
 
 /**
- * Публичный каталог для сайта: фильмы и сериалы TMDB в формате сайта + наши видео.
+ * Публичный каталог для сайта: фильмы и сериалы TMDB в формате сайта.
  * Без авторизации, всё кэшируется на CDN.
  */
 
@@ -58,18 +54,12 @@ const SORTS = {
   date: [sql`${tmdbItems.date} DESC NULLS LAST`],
 } as const;
 
-const bool = z
-  .enum(['1', '0', 'true', 'false'])
-  .transform((v) => v === '1' || v === 'true')
-  .optional();
-
 const listSchema = z.object({
   kind: z.enum([...CATALOG_KINDS, 'all']).default('movie'),
   genre: z.coerce.number().int().positive().optional(),
   year: z.coerce.number().int().min(1800).max(2200).optional(),
   director: z.coerce.number().int().positive().optional(),
   actor: z.coerce.number().int().positive().optional(),
-  withVideo: bool,
   exclude: z.coerce.number().int().positive().optional(),
   sort: z.enum(Object.keys(SORTS) as [keyof typeof SORTS, ...(keyof typeof SORTS)[]]).default('popularity'),
   page: z.coerce.number().int().min(1).max(500).default(1),
@@ -116,49 +106,6 @@ async function genres() {
   return genresCache;
 }
 
-/* ---------- наши видео ---------- */
-
-/** Фильмы и сериалы, у которых есть готовое видео (у сериала — к нему, сезону или эпизоду). */
-let withVideoCache: { at: number; ids: Record<CatalogKind, Set<number>> } | undefined;
-
-async function titlesWithVideo(): Promise<Record<CatalogKind, Set<number>>> {
-  if (withVideoCache && Date.now() - withVideoCache.at < 60_000) return withVideoCache.ids;
-  const rows = await db().execute<{ kind: CatalogKind; id: number }>(sql`
-    SELECT DISTINCT
-      CASE WHEN v.tmdb_kind IN ('season', 'episode') THEN 'tv' ELSE v.tmdb_kind::text END AS kind,
-      COALESCE(t.parent_id, v.tmdb_id) AS id
-    FROM ${videos} v
-    LEFT JOIN ${tmdbItems} t ON v.tmdb_kind IN ('season', 'episode') AND t.kind = v.tmdb_kind AND t.id = v.tmdb_id
-    WHERE v.status = 'ready' AND v.tmdb_kind IN ('movie', 'tv', 'season', 'episode')`);
-  const ids: Record<CatalogKind, Set<number>> = { movie: new Set(), tv: new Set() };
-  for (const r of rows) if (r.id != null) ids[r.kind]?.add(Number(r.id));
-  withVideoCache = { at: Date.now(), ids };
-  return ids;
-}
-
-function catalogVideo(v: Video): CatalogVideo | null {
-  const p = publicVideo(v);
-  if (!p.hlsUrl) return null;
-  return { id: p.id, hlsUrl: p.hlsUrl, posterUrl: p.posterUrl, durationSec: p.durationSec, width: p.width, height: p.height };
-}
-
-/** Готовые видео к записям; на запись — самое свежее. */
-async function videosFor(kind: 'movie' | 'tv' | 'season' | 'episode', ids: number[]): Promise<Map<number, CatalogVideo>> {
-  const out = new Map<number, CatalogVideo>();
-  if (!ids.length) return out;
-  const rows = await db()
-    .select()
-    .from(videos)
-    .where(and(eq(videos.status, 'ready'), eq(videos.tmdbKind, kind), inArray(videos.tmdbId, ids)))
-    .orderBy(desc(videos.readyAt));
-  for (const v of rows) {
-    if (v.tmdbId == null || out.has(v.tmdbId)) continue;
-    const cv = catalogVideo(v);
-    if (cv) out.set(v.tmdbId, cv);
-  }
-  return out;
-}
-
 /* ---------- маршруты ---------- */
 
 export async function catalogRoutes(app: FastifyInstance): Promise<void> {
@@ -173,7 +120,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     const parsed = listSchema.safeParse(req.query);
     if (!parsed.success) return badRequest(reply, parsed.error);
     const q = parsed.data;
-    const [{ names }, withVideo] = await Promise.all([genres(), titlesWithVideo()]);
+    const { names } = await genres();
 
     const kinds: CatalogKind[] = q.kind === 'all' ? [...CATALOG_KINDS] : [q.kind];
     const conds: (SQL | undefined)[] = [visible, inArray(tmdbItems.kind, kinds), isNotNull(tmdbItems.imagePath)];
@@ -182,17 +129,6 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     if (q.director) conds.push(arrayContains(tmdbItems.directorIds, [q.director]));
     if (q.actor) conds.push(arrayContains(tmdbItems.castIds, [q.actor]));
     if (q.exclude) conds.push(ne(tmdbItems.id, q.exclude));
-    if (q.withVideo) {
-      const byKind = kinds
-        .map((k) => [k, [...withVideo[k]]] as const)
-        .filter(([, ids]) => ids.length)
-        .map(([k, ids]) => and(eq(tmdbItems.kind, k), inArray(tmdbItems.id, ids)));
-      if (!byKind.length) {
-        reply.header('Cache-Control', CACHE_LIST);
-        return { items: [], page: q.page, hasMore: false };
-      }
-      conds.push(or(...byKind));
-    }
 
     const rows = await db()
       .select(cardColumns)
@@ -206,7 +142,8 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     return {
       items: rows
         .slice(0, q.limit)
-        .map((r) => cardFromRow(r, names, withVideo[r.kind as CatalogKind]?.has(r.id) ?? false)),
+        
+        .map((r) => cardFromRow(r, names)),
       page: q.page,
       hasMore: rows.length > q.limit,
     };
@@ -224,7 +161,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     const { q, kind, limit } = parsed.data;
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const kinds: CatalogKind[] = kind === 'all' ? [...CATALOG_KINDS] : [kind];
-    const [{ names }, withVideo] = await Promise.all([genres(), titlesWithVideo()]);
+    const { names } = await genres();
     const rows = await db()
       .select(cardColumns)
       .from(tmdbItems)
@@ -232,7 +169,8 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       .orderBy(sql`${tmdbItems.popularity} DESC NULLS LAST`)
       .limit(limit);
     reply.header('Cache-Control', CACHE_LIST);
-    return { items: rows.map((r) => cardFromRow(r, names, withVideo[r.kind as CatalogKind]?.has(r.id) ?? false)) };
+    return { items: rows
+        .map((r) => cardFromRow(r, names)) };
   });
 
   for (const kind of CATALOG_KINDS) {
@@ -244,9 +182,9 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
         .from(tmdbItems)
         .where(and(visible, eq(tmdbItems.kind, kind), eq(tmdbItems.id, p.data.id)));
       if (!row) return reply.code(404).send({ error: 'Нет в каталоге' });
-      const [{ names }, withVideo, own] = await Promise.all([genres(), titlesWithVideo(), videosFor(kind, [row.id])]);
+      const { names } = await genres();
       reply.header('Cache-Control', CACHE_TITLE);
-      return titleFromRow(row, names, withVideo[kind].has(row.id), own.get(row.id) ?? null);
+      return titleFromRow(row, names);
     });
   }
 
@@ -270,13 +208,6 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     if (!season && !summaryRaw) return reply.code(404).send({ error: 'Нет такого сезона' });
 
     const data = season?.state === 'ok' ? (season.data ?? null) : null;
-    const episodeIds = (Array.isArray(data?.episodes) ? data.episodes : [])
-      .map((e) => (e as { id?: unknown }).id)
-      .filter((x): x is number => typeof x === 'number');
-    const [seasonVideo, episodeVideos] = await Promise.all([
-      videosFor('season', season ? [season.id] : []),
-      videosFor('episode', episodeIds),
-    ]);
     const summary: CatalogSeasonSummary | null = summaryRaw
       ? {
           number: n,
@@ -288,9 +219,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       : null;
 
     reply.header('Cache-Control', CACHE_TITLE);
-    return seasonFromData(id, n, season?.id ?? null, data, summary, (kind, vid) =>
-      (kind === 'season' ? seasonVideo : episodeVideos).get(vid) ?? null,
-    );
+    return seasonFromData(id, n, season?.id ?? null, data, summary);
   });
 
   app.get('/person/:id', async (req, reply) => {
@@ -345,7 +274,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  /** Без page — сколько страниц; с page — id и слаги «содержательных» карточек (и всех с нашим видео). */
+  /** Без page — сколько страниц; с page — id и слаги «содержательных» карточек. */
   app.get('/sitemap', async (req, reply) => {
     const parsed = z
       .object({ kind: z.enum(CATALOG_KINDS).optional(), page: z.coerce.number().int().min(1).optional() })
@@ -358,24 +287,14 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       const counts = await db().execute<{ kind: CatalogKind; n: number }>(
         sql`SELECT kind::text AS kind, count(*)::int AS n FROM ${tmdbItems} WHERE kind IN ('movie', 'tv') AND ${indexable} GROUP BY kind`,
       );
-      const withVideo = await titlesWithVideo();
       const pages: Record<CatalogKind, number> = { movie: 0, tv: 0 };
       for (const k of CATALOG_KINDS) {
-        const n = (counts.find((c) => c.kind === k)?.n ?? 0) + withVideo[k].size;
+        const n = counts.find((c) => c.kind === k)?.n ?? 0;
         pages[k] = Math.ceil(n / SITEMAP_PAGE_SIZE);
       }
       return { pageSize: SITEMAP_PAGE_SIZE, pages };
     }
 
-    const withVideo = [...(await titlesWithVideo())[kind]];
-    // Первая страница — всё с нашим видео (их немного), дальше — по id.
-    const extra =
-      page === 1 && withVideo.length
-        ? await db()
-            .select({ id: tmdbItems.id, title: tmdbItems.title, year: tmdbItems.year, fetchedAt: tmdbItems.fetchedAt })
-            .from(tmdbItems)
-            .where(and(visible, eq(tmdbItems.kind, kind), inArray(tmdbItems.id, withVideo)))
-        : [];
     const rows = await db()
       .select({ id: tmdbItems.id, title: tmdbItems.title, year: tmdbItems.year, fetchedAt: tmdbItems.fetchedAt })
       .from(tmdbItems)
@@ -384,7 +303,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       .limit(SITEMAP_PAGE_SIZE)
       .offset((page - 1) * SITEMAP_PAGE_SIZE);
     const seen = new Set<number>();
-    const items = [...extra, ...rows]
+    const items = rows
       .filter((r) => !seen.has(r.id) && seen.add(r.id))
       .map((r) => ({
         id: r.id,
