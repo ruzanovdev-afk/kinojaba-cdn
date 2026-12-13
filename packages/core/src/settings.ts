@@ -6,10 +6,7 @@ import { appSettings, tmdbItems } from './db/schema.ts';
 /** Настройки из админки. Рейтинг — vote_average TMDB (0–10). */
 export const settingsSchema = z.object({
   // Сериалы с рейтингом ниже — без сезонов и эпизодов (основная масса запросов краулера).
-  catalogMinRating: z.number().min(0).max(10).default(0),
-  // Трейлеры скачиваются только у фильмов и сериалов с рейтингом не ниже.
-  trailersMinRating: z.number().min(0).max(10).default(0),
-});
+  catalogMinRating: z.number().min(0).max(10).default(0),});
 
 export type Settings = z.infer<typeof settingsSchema>;
 export const DEFAULT_SETTINGS: Settings = settingsSchema.parse({});

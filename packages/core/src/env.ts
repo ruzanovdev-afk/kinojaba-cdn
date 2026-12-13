@@ -1,10 +1,5 @@
 import { z } from 'zod';
 
-const bool = z
-  .enum(['true', 'false', '1', '0'])
-  .optional()
-  .transform((v) => v === 'true' || v === '1');
-
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   DATABASE_URL: z.string().min(1),
@@ -15,28 +10,6 @@ const schema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
-  // S3-совместимое хранилище. Для MinIO/R2 нужен свой endpoint, для AWS — пусто.
-  S3_ENDPOINT: z.string().optional(),
-  // Endpoint, который видит браузер (presigned-ссылки подписываются под конкретный хост).
-  S3_PUBLIC_ENDPOINT: z.string().optional(),
-  S3_REGION: z.string().default('us-east-1'),
-  S3_ACCESS_KEY_ID: z.string().min(1),
-  S3_SECRET_ACCESS_KEY: z.string().min(1),
-  S3_FORCE_PATH_STYLE: bool,
-  // Публичный бакет с HLS и постерами.
-  S3_MEDIA_BUCKET: z.string().default('media'),
-  // Приватный бакет с оригиналами («холодное» хранилище).
-  S3_ORIGINALS_BUCKET: z.string().default('originals'),
-  // Класс хранения оригиналов: STANDARD_IA, COLD, … Пусто — класс бакета по умолчанию.
-  ORIGINALS_STORAGE_CLASS: z.string().optional(),
-  // Lifecycle-переход оригиналов в холодный класс через N дней (применяется `npm run s3:setup`).
-  ORIGINALS_TRANSITION_CLASS: z.string().optional(),
-  ORIGINALS_TRANSITION_DAYS: z.coerce.number().int().positive().default(7),
-
-  // База публичных ссылок: эндпоинт бакета сейчас, домен CDN потом.
-  PUBLIC_BASE_URL: z.string().url(),
-
-  SCRATCH_DIR: z.string().default('.scratch'),
 
   // ── TMDB ──
   TMDB_TOKEN: z.string().optional(),
@@ -51,22 +24,6 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
-
-  // ── Трейлеры с YouTube (роль воркера trailers) ──
-  TRAILERS_ENABLED: bool,
-  // Языки трейлеров по порядку; на запись — до одного трейлера на каждый язык.
-  TRAILERS_LANGUAGES: z
-    .string()
-    .default('ru,en')
-    .transform((v) => v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)),
-  // Сколько трейлеров одновременно в работе (скачивание + очередь + транскодинг) на весь кластер.
-  TRAILERS_MAX_INFLIGHT: z.coerce.number().int().min(1).default(20),
-  // Сколько новых трейлеров ставить за сутки (UTC); 0 — без лимита.
-  TRAILERS_DAILY_LIMIT: z.coerce.number().int().min(0).default(300),
-  // Не брать записи популярнее ниже этого порога.
-  TRAILERS_MIN_POPULARITY: z.coerce.number().min(0).default(0),
-  // Пауза после блокировки YouTube («подтвердите, что вы не бот», 429).
-  TRAILERS_COOLDOWN_MINUTES: z.coerce.number().int().min(1).default(60),
 });
 
 export type Env = z.infer<typeof schema>;

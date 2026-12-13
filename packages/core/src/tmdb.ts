@@ -29,10 +29,6 @@ export const TMDB_PRIORITY: Record<TmdbKind, number> = {
   keyword: 9,
 };
 
-/** Виды, к которым можно привязать наше видео. */
-export const VIDEO_LINK_KINDS = ['movie', 'tv', 'season', 'episode'] as const satisfies readonly TmdbKind[];
-export type VideoLinkKind = (typeof VIDEO_LINK_KINDS)[number];
-
 /** Всё, что TMDB умеет добавить к ответу через append_to_response (лимит — 20 пунктов). */
 export const TMDB_APPEND: Partial<Record<TmdbKind, readonly string[]>> = {
   movie: [

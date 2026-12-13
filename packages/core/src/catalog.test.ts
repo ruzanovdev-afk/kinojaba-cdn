@@ -82,19 +82,19 @@ describe('peopleColumns', () => {
 
 describe('cardFromRow', () => {
   it('жанры по справочнику, рейтинг округлён', () => {
-    const c = cardFromRow(row(), genres, false);
+    const c = cardFromRow(row(), genres);
     expect(c).toMatchObject({ slug: 'nachalo-2010', genres: ['Боевик', 'Фантастика'], voteAverage: 8.4, indexable: true });
   });
-  it('тонкая карточка не индексируется, пока нет нашего видео', () => {
-    expect(isIndexable({ imagePath: '/p.jpg', overview: 'x', voteCount: 3, adult: false }, false)).toBe(false);
-    expect(isIndexable({ imagePath: '/p.jpg', overview: 'x', voteCount: 3, adult: false }, true)).toBe(true);
-    expect(isIndexable({ imagePath: null, overview: 'x', voteCount: 999, adult: false }, true)).toBe(false);
+  it('тонкая карточка без голосов не индексируется', () => {
+    expect(isIndexable({ imagePath: '/p.jpg', overview: 'x', voteCount: 3, adult: false })).toBe(false);
+    expect(isIndexable({ imagePath: '/p.jpg', overview: 'x', voteCount: 30, adult: false })).toBe(true);
+    expect(isIndexable({ imagePath: null, overview: 'x', voteCount: 999, adult: false })).toBe(false);
   });
 });
 
 describe('titleFromRow', () => {
   it('собирает страницу фильма', () => {
-    const t = titleFromRow(row(), genres, true, null);
+    const t = titleFromRow(row(), genres);
     expect(t).toMatchObject({
       overview: 'A thief who steals secrets.',
       overviewLang: 'en',
@@ -124,8 +124,6 @@ describe('titleFromRow', () => {
         },
       }),
       genres,
-      false,
-      null,
     );
     expect(t.slug).toBe('nachalo-2010');
     expect(t.runtime).toBe(45);
@@ -135,21 +133,19 @@ describe('titleFromRow', () => {
 });
 
 describe('seasonFromData', () => {
-  it('эпизоды с видео; не скачанный сезон — пустой и неполный', () => {
-    const video = { id: 'v1', hlsUrl: 'https://cdn/x.m3u8', posterUrl: null, durationSec: 1, width: 1, height: 1 };
+  it('эпизоды по порядку; не скачанный сезон — пустой и неполный', () => {
     const s = seasonFromData(
       1,
       1,
       100,
       { name: 'Сезон 1', episodes: [{ id: 12, episode_number: 2 }, { id: 11, episode_number: 1, name: 'Пилот' }] },
       null,
-      (kind, id) => (kind === 'episode' && id === 11 ? video : null),
     );
-    expect(s.episodes.map((e) => [e.number, e.name, e.video?.id ?? null])).toEqual([
-      [1, 'Пилот', 'v1'],
-      [2, 'Серия 2', null],
+    expect(s.episodes.map((e) => [e.number, e.name])).toEqual([
+      [1, 'Пилот'],
+      [2, 'Серия 2'],
     ]);
-    const empty = seasonFromData(1, 3, null, null, { number: 3, name: 'Третий', episodeCount: 5, airDate: null, posterPath: null }, () => null);
+    const empty = seasonFromData(1, 3, null, null, { number: 3, name: 'Третий', episodeCount: 5, airDate: null, posterPath: null });
     expect(empty).toMatchObject({ name: 'Третий', complete: false, episodes: [] });
   });
 });

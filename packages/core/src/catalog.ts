@@ -1,6 +1,6 @@
 /**
  * Публичный каталог: перевод полного ответа TMDB (tmdb_items.data) в формат сайта.
- * Здесь только чистые функции — запросы к БД и ссылки на видео собирает API.
+ * Здесь только чистые функции — запросы к БД собирает API.
  */
 import type { TmdbKind } from './tmdb.ts';
 
@@ -11,17 +11,8 @@ export type CatalogKind = (typeof CATALOG_KINDS)[number];
 /** Регион для возрастного рейтинга и «где посмотреть». */
 export const CATALOG_REGION = 'RU';
 
-/** Сколько голосов TMDB нужно, чтобы карточка без нашего видео попала в поиск. */
+/** Сколько голосов TMDB нужно, чтобы карточка попала в поиск. */
 export const INDEXABLE_MIN_VOTES = 20;
-
-export interface CatalogVideo {
-  id: string;
-  hlsUrl: string;
-  posterUrl: string | null;
-  durationSec: number | null;
-  width: number | null;
-  height: number | null;
-}
 
 export interface CatalogPerson {
   id: number;
@@ -54,8 +45,7 @@ export interface CatalogCard {
   voteCount: number;
   popularity: number;
   genres: string[];
-  hasVideo: boolean;
-  /** Стоит ли пускать страницу в поиск: есть постер, описание и голоса (или наше видео). */
+  /** Стоит ли пускать страницу в поиск: есть постер, описание и голоса. */
   indexable: boolean;
 }
 
@@ -78,8 +68,6 @@ export interface CatalogTitle extends CatalogCard {
   trailerYoutubeKey: string | null;
   imdbId: string | null;
   providers: CatalogProvider[];
-  /** Наше видео к самой записи (фильм целиком или сериал целиком). */
-  video: CatalogVideo | null;
   /** Только у сериалов. */
   seasons: CatalogSeasonSummary[] | null;
   status: string | null;
@@ -95,7 +83,6 @@ export interface CatalogEpisode {
   airDate: string | null;
   runtime: number | null;
   voteAverage: number;
-  video: CatalogVideo | null;
 }
 
 export interface CatalogSeason {
@@ -106,8 +93,6 @@ export interface CatalogSeason {
   overview: string;
   posterPath: string | null;
   airDate: string | null;
-  /** Видео ко всему сезону. */
-  video: CatalogVideo | null;
   episodes: CatalogEpisode[];
   /** false — сезон ещё не скачан краулером, эпизодов пока нет. */
   complete: boolean;
@@ -191,13 +176,13 @@ export interface CardRow {
   genreIds: number[] | null;
 }
 
-export function isIndexable(r: Pick<CardRow, 'imagePath' | 'overview' | 'voteCount' | 'adult'>, hasVideo: boolean): boolean {
-  return Boolean(r.imagePath && r.overview && !r.adult && (hasVideo || (r.voteCount ?? 0) >= INDEXABLE_MIN_VOTES));
+export function isIndexable(r: Pick<CardRow, 'imagePath' | 'overview' | 'voteCount' | 'adult'>): boolean {
+  return Boolean(r.imagePath && r.overview && !r.adult && (r.voteCount ?? 0) >= INDEXABLE_MIN_VOTES);
 }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function cardFromRow(r: CardRow, genreNames: Map<number, string>, hasVideo: boolean): CatalogCard {
+export function cardFromRow(r: CardRow, genreNames: Map<number, string>): CatalogCard {
   const kind = r.kind as CatalogKind;
   const title = r.title || r.originalTitle || '';
   return {
@@ -213,8 +198,7 @@ export function cardFromRow(r: CardRow, genreNames: Map<number, string>, hasVide
     voteCount: r.voteCount ?? 0,
     popularity: r.popularity ?? 0,
     genres: (r.genreIds ?? []).map((g) => genreNames.get(g)).filter((g): g is string => !!g).map(capitalize),
-    hasVideo,
-    indexable: isIndexable(r, hasVideo),
+    indexable: isIndexable(r),
   };
 }
 
@@ -302,11 +286,9 @@ export interface TitleRow extends CardRow {
 export function titleFromRow(
   r: TitleRow,
   genreNames: Map<number, string>,
-  hasVideo: boolean,
-  video: CatalogVideo | null,
   region = CATALOG_REGION,
 ): CatalogTitle {
-  const card = cardFromRow(r, genreNames, hasVideo);
+  const card = cardFromRow(r, genreNames);
   const d = r.data ?? {};
   const text = overview(d);
   const runtime =
@@ -337,7 +319,6 @@ export function titleFromRow(
     trailerYoutubeKey: trailerKey(d),
     imdbId: r.imdbId,
     providers: providers(d, region),
-    video,
     seasons,
     status: r.status,
     updatedAt: (r.fetchedAt ?? new Date(0)).toISOString(),
@@ -352,7 +333,6 @@ export function seasonFromData(
   seasonId: number | null,
   d: Json | null,
   fallback: CatalogSeasonSummary | null,
-  videoOf: (kind: 'season' | 'episode', id: number) => CatalogVideo | null,
 ): CatalogSeason {
   const data = d ?? {};
   const episodes = arr(data.episodes)
@@ -369,7 +349,6 @@ export function seasonFromData(
         airDate: str(e.air_date),
         runtime: num(e.runtime),
         voteAverage: Math.round((num(e.vote_average) ?? 0) * 10) / 10,
-        video: videoOf('episode', id),
       };
     })
     .filter((e): e is CatalogEpisode => !!e)
@@ -382,7 +361,6 @@ export function seasonFromData(
     overview: str(data.overview) ?? '',
     posterPath: str(data.poster_path) ?? fallback?.posterPath ?? null,
     airDate: str(data.air_date) ?? fallback?.airDate ?? null,
-    video: seasonId != null ? videoOf('season', seasonId) : null,
     episodes,
     complete: d != null,
   };
