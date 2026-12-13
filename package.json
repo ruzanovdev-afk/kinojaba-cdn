@@ -13,7 +13,6 @@
     "start:worker": "npm run start -w @kcdn/worker",
     "db:generate": "npm run db:generate -w @kcdn/core",
     "db:migrate": "npm run db:migrate -w @kcdn/core",
-    "s3:setup": "npm run s3:setup -w @kcdn/core",
     "hash-password": "tsx scripts/hash-password.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @kcdn/admin",
     "test": "vitest run"

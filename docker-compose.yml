@@ -1,34 +1,17 @@
 # Полный локальный стенд: docker compose up --build
 # Админка: http://localhost:3000/admin/
-# Локальный S3 — SeaweedFS (MinIO больше не публикует community-образы).
-# В проде вместо него любой S3: AWS, R2, Selectel, Yandex и т. д.
 
 x-app-env: &app-env
   # Внешний Postgres (например, managed) — DATABASE_URL в .env; по умолчанию локальный контейнер.
   DATABASE_URL: ${DATABASE_URL:-postgres://kcdn:kcdn@postgres:5432/kcdn}
   DATABASE_CA_CERT: ${DATABASE_CA_CERT:-}
   REDIS_URL: redis://redis:6379
-  S3_ENDPOINT: http://s3:8333
-  # Браузер ходит в S3 через проброшенный порт — presigned-ссылки подписываем под него.
-  S3_PUBLIC_ENDPOINT: http://localhost:9000
-  S3_REGION: us-east-1
-  S3_ACCESS_KEY_ID: kcdn-local
-  S3_SECRET_ACCESS_KEY: kcdn-local-secret
-  S3_FORCE_PATH_STYLE: 'true'
-  S3_MEDIA_BUCKET: media
-  S3_ORIGINALS_BUCKET: originals
-  PUBLIC_BASE_URL: http://localhost:9000/media
   # Каталог TMDB: токен — из .env (v4 Read Access Token).
   TMDB_TOKEN: ${TMDB_TOKEN:-}
   TMDB_RPS: ${TMDB_RPS:-40}
   TMDB_LANGUAGE: ${TMDB_LANGUAGE:-ru-RU}
   TMDB_CRAWLER_CONCURRENCY: ${TMDB_CRAWLER_CONCURRENCY:-16}
   TMDB_EPISODE_DETAILS: ${TMDB_EPISODE_DETAILS:-true}
-  # Трейлеры с YouTube: выключены, пока не задан TRAILERS_ENABLED=true в .env.
-  TRAILERS_ENABLED: ${TRAILERS_ENABLED:-false}
-  TRAILERS_LANGUAGES: ${TRAILERS_LANGUAGES:-ru,en}
-  TRAILERS_MAX_INFLIGHT: ${TRAILERS_MAX_INFLIGHT:-20}
-  TRAILERS_DAILY_LIMIT: ${TRAILERS_DAILY_LIMIT:-300}
 
 services:
   postgres:
@@ -55,24 +38,6 @@ services:
       interval: 2s
       retries: 30
 
-  s3:
-    image: chrislusf/seaweedfs:latest
-    command:
-      - server
-      - -dir=/data
-      - -s3
-      - -s3.port=8333
-      - -s3.config=/etc/seaweedfs/s3.json
-      - -s3.allowedOrigins=*
-    ports: ['9000:8333']
-    volumes:
-      - s3:/data
-      - ./infra/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
-    healthcheck:
-      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8333/status || exit 1']
-      interval: 3s
-      retries: 40
-
   api:
     build: { context: ., target: api }
     environment:
@@ -87,19 +52,12 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-      s3: { condition: service_healthy }
 
   worker:
     build: { context: ., target: worker }
     environment:
       <<: *app-env
       DATABASE_POOL_MAX: ${WORKER_DATABASE_POOL_MAX:-10}
-      TRANSCODE_CONCURRENCY: '1'
-      YTDLP_EXTRA_ARGS: ${YTDLP_EXTRA_ARGS:-}
-      # Все роли, включая trailers. Чтобы трейлеры не делили CPU с основными видео,
-      # оставьте здесь ingest,transcode,tmdb и поднимите отдельный воркер с WORKER_ROLES=trailers.
-      WORKER_ROLES: ${WORKER_ROLES:-ingest,transcode,tmdb,trailers}
-    volumes: [scratch:/scratch]
     depends_on:
       api: { condition: service_started }
     # Масштабирование: docker compose up --scale worker=3
@@ -108,5 +66,3 @@ services:
 volumes:
   pg:
   redis:
-  s3:
-  scratch:

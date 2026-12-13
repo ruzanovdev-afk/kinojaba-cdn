@@ -1,5 +1,5 @@
 # Продакшен: один сервер (Caddy + API + воркер + Redis + бэкапы).
-# Postgres (managed), S3 и CDN — внешние сервисы. Запуск: ./scripts/prod.sh up -d --build
+# Postgres (managed) — внешний сервис. Запуск: ./scripts/prod.sh up -d --build
 # Подробно — DEPLOY.md.
 
 x-logging: &logging
@@ -57,13 +57,7 @@ services:
     <<: *app
     build: { context: ., target: worker }
     image: kcdn-worker:latest
-    environment:
-      SCRATCH_DIR: /scratch
-    volumes:
-      - ./secrets:/run/secrets:ro
-      # Временные файлы транскодинга: 50–100 ГБ на задачу, лучше отдельный NVMe.
-      - ${SCRATCH_PATH:-scratch}:/scratch
-    # Даём ffmpeg/yt-dlp дописать текущий шаг; незавершённое BullMQ перезапустит сам.
+    # Даём воркеру дописать текущий шаг; незавершённое BullMQ перезапустит сам.
     stop_grace_period: 60s
     depends_on:
       api: { condition: service_healthy }
@@ -111,5 +105,4 @@ volumes:
   caddy_data:
   caddy_config:
   redis:
-  scratch:
   backups:
