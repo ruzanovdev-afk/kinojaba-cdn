@@ -4,6 +4,7 @@ import { env } from './env.ts';
 
 export const QUEUES = {
   tmdb: 'tmdb',
+  trailers: 'trailers',
 } as const;
 
 /** Для воркеров BullMQ требует maxRetriesPerRequest: null. */
@@ -45,6 +46,13 @@ export async function enqueueTmdb(job: TmdbJob): Promise<void> {
     attempts: 2,
     backoff: { type: 'fixed', delay: 60_000 },
   });
+}
+
+/** Задачи трейлеров: plan (подобрать записи и поставить) и sync (сверить с оркестратором и доставить неотправленное). */
+export type TrailersJob = { type: 'plan' } | { type: 'sync' };
+
+export function trailersQueue(): Queue<TrailersJob> {
+  return queue<TrailersJob>(QUEUES.trailers);
 }
 
 export function tmdbQueue(): Queue<TmdbJob> {

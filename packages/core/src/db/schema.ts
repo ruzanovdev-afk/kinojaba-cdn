@@ -13,8 +13,10 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { TMDB_KINDS, TMDB_STATES } from '../tmdb.ts';
+import { TRAILER_STATUSES } from '../trailers.ts';
 
 export const tmdbKind = pgEnum('tmdb_kind', TMDB_KINDS);
 export const tmdbState = pgEnum('tmdb_state', TMDB_STATES);
@@ -66,6 +68,8 @@ export const tmdbItems = pgTable(
     exportSeenAt: date('export_seen_at'),
     // Сериал ниже порога рейтинга: сезоны и эпизоды не ставились в очередь краулера.
     childrenSkipped: boolean('children_skipped').notNull().default(false),
+    // Когда планировщик трейлеров последний раз смотрел запись; null или раньше fetched_at — смотреть заново.
+    trailersCheckedAt: timestamp('trailers_checked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -74,6 +78,10 @@ export const tmdbItems = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.kind, t.id] }),
+    // Кандидаты планировщика трейлеров: фильмы и сериалы по популярности.
+    index('tmdb_items_trailers_idx')
+      .on(t.popularity.desc().nullsLast())
+      .where(sql`${t.kind} IN ('movie', 'tv') AND ${t.state} = 'ok'`),
     // Очередь: сначала популярное любого вида (сезоны хита раньше безвестных фильмов).
     index('tmdb_items_queue_idx')
       .on(t.popularity.desc().nullsLast(), t.priority)
@@ -99,6 +107,44 @@ export const tmdbItems = pgTable(
 
 export type TmdbItem = typeof tmdbItems.$inferSelect;
 export type NewTmdbItem = typeof tmdbItems.$inferInsert;
+
+export const trailerStatus = pgEnum('trailer_status', TRAILER_STATUSES);
+
+/**
+ * Трейлер записи каталога на одном языке: ролик YouTube, который скачивают воркеры (оркестратор).
+ * Результат лежит в хранилище по детерминированному префиксу (см. trailers.ts), в строке только состояние.
+ */
+export const trailers = pgTable(
+  'trailers',
+  {
+    id: serial('id').primaryKey(),
+    tmdbKind: tmdbKind('tmdb_kind').notNull(),
+    tmdbId: integer('tmdb_id').notNull(),
+    language: text('language').notNull(),
+    // Ключ ролика на YouTube из ответа TMDB.
+    youtubeKey: text('youtube_key').notNull(),
+    status: trailerStatus('status').notNull().default('queued'),
+    // Задача оркестратора; null, пока не поставлена или после потери (оркестратор перезапускали).
+    taskId: text('task_id'),
+    // Сколько раз задачу ставили (перепостановка после потери, повтор после ошибки).
+    attempts: smallint('attempts').notNull().default(0),
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+    readyAt: timestamp('ready_at', { withTimezone: true }),
+  },
+  (t) => [
+    // Один трейлер на запись и язык: защита от дублей при параллельных планировщиках.
+    uniqueIndex('trailers_item_lang_uniq').on(t.tmdbKind, t.tmdbId, t.language),
+    index('trailers_status_idx').on(t.status),
+  ],
+);
+
+export type Trailer = typeof trailers.$inferSelect;
+export type NewTrailer = typeof trailers.$inferInsert;
 
 /** Справочники TMDB: жанры, страны, языки, рейтинги, провайдеры, конфигурация. */
 export const tmdbReference = pgTable('tmdb_reference', {

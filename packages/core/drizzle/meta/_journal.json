@@ -57,6 +57,13 @@
       "when": 1797197276285,
       "tag": "0007_drop_video_pipeline",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797463883518,
+      "tag": "0008_trailers",
+      "breakpoints": true
     }
   ]
 }
