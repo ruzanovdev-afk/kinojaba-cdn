@@ -9,6 +9,7 @@ import {
   cardFromRow,
   db,
   INDEXABLE_MIN_VOTES,
+  readyTrailers,
   seasonFromData,
   slugify,
   titleFromRow,
@@ -184,7 +185,8 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       if (!row) return reply.code(404).send({ error: 'Нет в каталоге' });
       const { names } = await genres();
       reply.header('Cache-Control', CACHE_TITLE);
-      return titleFromRow(row, names);
+      // Собранные воркерами трейлеры (HLS); trailerYoutubeKey остаётся запасным вариантом, пока их нет.
+      return { ...titleFromRow(row, names), trailers: await readyTrailers(kind, row.id) };
     });
   }
 

@@ -176,6 +176,25 @@ git pull && ./scripts/prod.sh up -d --build
 
 Лимит `TMDB_RPS` общий для всех узлов: несколько краулеров не превысят его. Основной сервер можно оставить как есть или убрать сервис `worker`.
 
+## 8а. Трейлеры (связка с оркестратором воркеров)
+
+Необязательно. Трейлеры собирает отдельный оркестратор ([kinojaba-worker](https://github.com/ruzanovdev-afk/kinojaba-worker)),
+cdn только ставит ему задачи и отдаёт сайту ссылки. Нужно:
+
+1. **Оркестратор с открытым для cdn Control API**: на его сервере в `.env` заданы `CONTROL_DOMAIN` (DNS на этот сервер)
+   и `CONTROL_ALLOW_IPS` (IP сервера cdn, **не** `0.0.0.0/0`); токен `CONTROL_TOKEN` обязателен. Подробнее в его
+   `deploy/README.md`.
+2. **Хранилище с публичным чтением** (или CDN-домен перед ним) и CORS для домена сайта: плеер загружает плейлисты и
+   сегменты браузером. Путь файлов: `<PUBLIC_BASE_URL>/trailers/...`.
+3. **В `.env.prod`**: `ORCHESTRATOR_URL=https://control.example.com`, `ORCHESTRATOR_TOKEN=<CONTROL_TOKEN>`,
+   `PUBLIC_BASE_URL`, затем `TRAILERS_ENABLED=true` и перезапуск воркера: `docker compose -f docker-compose.prod.yml up -d`.
+   Планировщик и сверка работают в воркерах, где `TRAILERS_ENABLED=true`; достаточно одного сервера.
+4. **Проверка**: `GET /api/admin/trailers/status` (с ключом `ADMIN_API_KEYS`): `orchestrator: true`,
+   `publicBaseUrl: true`, затем растут `counts.ready`.
+
+Токен оркестратора это секрет: храните его только в `.env.prod`. При смене токена на оркестраторе обновите его здесь.
+Оркестратор хранит задачи в памяти: после его перезапуска незавершённые трейлеры ставятся заново автоматически.
+
 ## 9. Мониторинг: что смотреть
 
 - **Место на диске:** бэкапы на сервере; диск managed Postgres — в консоли провайдера. Алерт при заполнении >80%.
