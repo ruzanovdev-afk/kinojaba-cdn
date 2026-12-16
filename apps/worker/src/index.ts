@@ -9,9 +9,13 @@ import {
   type TmdbKind,
   TMDB_KINDS,
   tmdbQueue,
+  type TrailersJob,
+  trailersQueue,
 } from '@kcdn/core';
 import { processItem, startCrawler } from './tmdb/crawler.ts';
 import { resetItem, syncChanges, syncExports, syncReference } from './tmdb/sync.ts';
+import { planTrailers } from './trailers/planner.ts';
+import { syncTrailers } from './trailers/reconcile.ts';
 
 env(); // падаем сразу, если конфиг неполный
 
@@ -55,6 +59,35 @@ if (env().TMDB_TOKEN) {
   console.warn('TMDB_TOKEN не задан — синхронизация каталога и краулер ждут токена');
 }
 
+// Трейлеры: подбор записей и сверка с оркестратором воркеров. Включается TRAILERS_ENABLED; выключенные расписания
+// снимаются, чтобы в Redis не оставались задачи без обработчика.
+async function processTrailers(job: Job<TrailersJob>): Promise<void> {
+  const say = (m: string) => {
+    console.log(`[trailers:${job.data.type}] ${m}`);
+    void job.log(m);
+  };
+  if (job.data.type === 'plan') {
+    await planTrailers(say);
+    await syncTrailers(say); // сразу отправить заведённое, не ждать следующего тика
+    return;
+  }
+  await syncTrailers(say);
+}
+
+const trailerJobOptions = { attempts: 1, removeOnComplete: 20, removeOnFail: 100 };
+let trailersWorker: Worker<TrailersJob> | undefined;
+if (env().TRAILERS_ENABLED) {
+  const tq = trailersQueue();
+  await tq.upsertJobScheduler('trailers-plan', { every: 5 * 60_000 }, { name: 'plan', data: { type: 'plan' }, opts: trailerJobOptions });
+  await tq.upsertJobScheduler('trailers-sync', { every: 10_000 }, { name: 'sync', data: { type: 'sync' }, opts: trailerJobOptions });
+  trailersWorker = new Worker<TrailersJob>(QUEUES.trailers, processTrailers, { connection: redisConnection(), concurrency: 1 });
+  trailersWorker.on('error', (err) => console.error('воркер трейлеров:', err));
+} else {
+  const tq = trailersQueue();
+  await tq.removeJobScheduler('trailers-plan');
+  await tq.removeJobScheduler('trailers-sync');
+}
+
 const crawler = startCrawler((m) => console.log(m));
 
 worker.on('ready', () => console.log(`воркер ${worker.name} готов`));
@@ -66,7 +99,7 @@ async function shutdown(signal: string) {
   stopping = true;
   console.log(`${signal}: дожидаюсь текущих задач…`);
   // Незавершённые задачи после рестарта подхватит BullMQ как stalled.
-  await Promise.all([crawler.stop(), worker.close()]);
+  await Promise.all([crawler.stop(), worker.close(), trailersWorker?.close()]);
   await closeQueues();
   await closeDb();
   process.exit(0);
